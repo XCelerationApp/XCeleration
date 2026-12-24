@@ -47,10 +47,7 @@ Future<void> _initializeApp() async {
   await SentryFlutter.init(
     (options) async {
       options.dsn = dotenv.env['SENTRY_DSN'] ?? '';
-      // Use 0.2 in production; override via SENTRY_TRACES_SAMPLE_RATE env var.
-      options.tracesSampleRate =
-          double.tryParse(dotenv.env['SENTRY_TRACES_SAMPLE_RATE'] ?? '') ??
-              0.2;
+      options.tracesSampleRate = 1.0;
       options.diagnosticLevel = SentryLevel.warning;
       try {
         final info = await PackageInfo.fromPlatform();
@@ -58,11 +55,11 @@ Future<void> _initializeApp() async {
             '${info.packageName}@${info.version}+${info.buildNumber}';
       } catch (_) {}
     },
-    appRunner: _runApp,
+    appRunner: () => _runApp(),
   );
 }
 
-Future<void> _runApp() async {
+void _runApp() async {
   // Set preferred orientations
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
@@ -119,7 +116,7 @@ class MyApp extends StatelessWidget {
     final appName = dotenv.env['APP_NAME'];
 
     return MaterialApp(
-      title: appName ?? 'XCeleration',
+      title: appName,
       theme: _buildTheme(),
       home: const SplashScreen(),
       showPerformanceOverlay: false,

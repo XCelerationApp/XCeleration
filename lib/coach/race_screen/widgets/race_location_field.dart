@@ -31,7 +31,8 @@ class RaceLocationField extends StatelessWidget {
                   : 'Enter race location',
               error: controller.form.errorFor(RaceField.location),
               onChanged: (value) {
-                controller.form.applyValidation(RaceField.location);
+                controller.validateLocation(
+                    controller.form.locationController.text);
                 if (onChanged != null) onChanged!(value);
               },
               keyboardType: TextInputType.text,

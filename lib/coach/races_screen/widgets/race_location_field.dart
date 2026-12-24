@@ -4,31 +4,18 @@ import 'package:xceleration/core/components/textfield_utils.dart';
 import '../../../core/theme/app_colors.dart';
 import '../controller/races_controller.dart';
 
-class RaceLocationField extends StatefulWidget {
+class RaceLocationField extends StatelessWidget {
   final RacesController controller;
 
   const RaceLocationField({required this.controller, super.key});
 
   @override
-  State<RaceLocationField> createState() => _RaceLocationFieldState();
-}
-
-class _RaceLocationFieldState extends State<RaceLocationField> {
-  late final Listenable _listenable;
-
-  @override
-  void initState() {
-    super.initState();
-    _listenable = Listenable.merge([
-      widget.controller.locationErrorNotifier,
-      widget.controller.locationButtonVisibleNotifier,
-    ]);
-  }
-
-  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _listenable,
+      listenable: Listenable.merge([
+        controller.locationErrorNotifier,
+        controller.locationButtonVisibleNotifier,
+      ]),
       builder: (context, _) => buildInputRow(
         label: 'Location',
         inputWidget: Row(
@@ -37,17 +24,17 @@ class _RaceLocationFieldState extends State<RaceLocationField> {
               flex: 2,
               child: buildTextField(
                 context: context,
-                controller: widget.controller.locationController,
+                controller: controller.locationController,
                 hint: (Platform.isIOS || Platform.isAndroid)
                     ? 'Other location'
                     : 'Enter race location',
-                error: widget.controller.locationError,
-                onChanged: (_) => widget.controller
-                    .validateLocation(widget.controller.locationController.text),
+                error: controller.locationError,
+                onChanged: (_) => controller
+                    .validateLocation(controller.locationController.text),
                 keyboardType: TextInputType.text,
               ),
             ),
-            if (widget.controller.isLocationButtonVisible &&
+            if (controller.isLocationButtonVisible &&
                 (Platform.isIOS || Platform.isAndroid)) ...[
               const SizedBox(width: 12),
               Expanded(
@@ -55,7 +42,7 @@ class _RaceLocationFieldState extends State<RaceLocationField> {
                 child: IconButton(
                   icon: const Icon(Icons.my_location,
                       color: AppColors.primaryColor),
-                  onPressed: () => widget.controller.getCurrentLocation(context),
+                  onPressed: () => controller.getCurrentLocation(context),
                 ),
               ),
             ]

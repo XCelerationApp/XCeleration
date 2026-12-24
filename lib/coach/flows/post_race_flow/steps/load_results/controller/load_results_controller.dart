@@ -406,9 +406,9 @@ class LoadResultsController with ChangeNotifier {
     }
 
     // Check for bib conflicts
-    final hadBibConflicts = raceRunners!.any((runner) => runner is int);
+    final hasBibConflicts = raceRunners!.any((runner) => runner is int);
 
-    if (!hadBibConflicts) {
+    if (!hasBibConflicts) {
       Logger.d('No bib conflicts found, showing info dialog');
       DialogUtils.showErrorDialog(
         context,

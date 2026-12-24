@@ -125,7 +125,9 @@ class ConfirmHeader extends StatelessWidget {
 }
 
 class ConfirmationRecord extends StatelessWidget {
-  const ConfirmationRecord(this.index, this.timeRecord, {super.key});
+  const ConfirmationRecord(this.context, this.index, this.timeRecord,
+      {super.key});
+  final BuildContext context;
   final int index;
   final TimingDatum timeRecord;
 

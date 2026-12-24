@@ -6,7 +6,6 @@ import 'package:xceleration/coach/flows/controller/flow_controller.dart';
 import 'package:xceleration/coach/race_screen/controller/race_form_state.dart';
 import 'package:xceleration/coach/race_screen/controller/race_geo_controller.dart';
 import 'package:xceleration/coach/race_screen/controller/race_screen_controller.dart';
-import 'package:xceleration/coach/race_screen/services/race_service.dart';
 import 'package:xceleration/coach/races_screen/controller/i_parent_race_controller.dart';
 import 'package:xceleration/core/services/date_picker_service.dart';
 import 'package:xceleration/core/services/event_bus.dart';
@@ -102,7 +101,6 @@ void main() {
       eventBus: mockEventBus,
       devicesFactory: mockDevicesFactory,
       geoController: mockGeoController,
-      raceService: RaceService(),
     );
   });
 
@@ -145,89 +143,78 @@ void main() {
     });
 
     // -------------------------------------------------------------------------
-    group('validateName (via form.applyValidation)', () {
+    group('validateName', () {
       test('sets name error when name is empty', () {
-        controller.form.nameController.text = '';
-        controller.form.applyValidation(RaceField.name);
+        controller.validateName('');
 
         expect(controller.form.errorFor(RaceField.name), isNotNull);
       });
 
       test('clears name error when name is valid', () {
-        controller.form.nameController.text = 'Valid Name';
-        controller.form.applyValidation(RaceField.name);
+        controller.validateName('Valid Name');
 
         expect(controller.form.errorFor(RaceField.name), isNull);
       });
     });
 
     // -------------------------------------------------------------------------
-    group('validateLocation (via form.applyValidation)', () {
+    group('validateLocation', () {
       test('sets location error when location is empty', () {
-        controller.form.locationController.text = '';
-        controller.form.applyValidation(RaceField.location);
+        controller.validateLocation('');
 
         expect(controller.form.errorFor(RaceField.location), isNotNull);
       });
 
       test('clears location error when location is valid', () {
-        controller.form.locationController.text = 'Some Location';
-        controller.form.applyValidation(RaceField.location);
+        controller.validateLocation('Some Location');
 
         expect(controller.form.errorFor(RaceField.location), isNull);
       });
     });
 
     // -------------------------------------------------------------------------
-    group('validateDate (via form.applyValidation)', () {
+    group('validateDate', () {
       test('sets date error when date is empty', () {
-        controller.form.dateController.text = '';
-        controller.form.applyValidation(RaceField.date);
+        controller.validateDate('');
 
         expect(controller.form.errorFor(RaceField.date), isNotNull);
       });
 
       test('sets date error when date is invalid format', () {
-        controller.form.dateController.text = 'not-a-date';
-        controller.form.applyValidation(RaceField.date);
+        controller.validateDate('not-a-date');
 
         expect(controller.form.errorFor(RaceField.date), isNotNull);
       });
 
       test('clears date error when date is valid', () {
-        controller.form.dateController.text = '2024-06-15';
-        controller.form.applyValidation(RaceField.date);
+        controller.validateDate('2024-06-15');
 
         expect(controller.form.errorFor(RaceField.date), isNull);
       });
     });
 
     // -------------------------------------------------------------------------
-    group('validateDistance (via form.applyValidation)', () {
+    group('validateDistance', () {
       test('sets distance error when distance is empty', () {
-        controller.form.distanceController.text = '';
-        controller.form.applyValidation(RaceField.distance);
+        controller.validateDistance('');
 
         expect(controller.form.errorFor(RaceField.distance), isNotNull);
       });
 
       test('sets distance error when distance is not a number', () {
-        controller.form.distanceController.text = 'abc';
-        controller.form.applyValidation(RaceField.distance);
+        controller.validateDistance('abc');
 
         expect(controller.form.errorFor(RaceField.distance), isNotNull);
       });
 
       test('sets distance error when distance is zero or negative', () {
-        controller.form.distanceController.text = '0';
-        controller.form.applyValidation(RaceField.distance);
+        controller.validateDistance('0');
 
         expect(controller.form.errorFor(RaceField.distance), isNotNull);
       });
 
       test('clears distance error when distance is valid', () {
-        controller.form.distanceController.text = '5.0';
-        controller.form.applyValidation(RaceField.distance);
+        controller.validateDistance('5.0');
 
         expect(controller.form.errorFor(RaceField.distance), isNull);
       });
@@ -759,7 +746,6 @@ void main() {
           eventBus: mockEventBus,
           devicesFactory: mockDevicesFactory,
           geoController: mockGeoController,
-          raceService: RaceService(),
         );
       });
 

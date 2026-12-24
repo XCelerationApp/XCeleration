@@ -13,8 +13,7 @@ import '../../../core/services/event_bus.dart';
 import '../../../core/services/i_device_connection_factory.dart';
 import 'package:intl/intl.dart';
 import '../../races_screen/controller/i_parent_race_controller.dart';
-import '../services/i_race_service.dart';
-import '../../../core/services/service_locator.dart';
+import '../services/race_service.dart';
 import '../../../core/services/geo_location_service.dart';
 import '../../../core/services/date_picker_service.dart';
 import '../../../core/components/dialog_utils.dart';
@@ -107,7 +106,6 @@ class RaceScreenController with ChangeNotifier {
   final IDatePickerService _datePickerService;
   final IEventBus _eventBus;
   final IDeviceConnectionFactory _devicesFactory;
-  late final IRaceService _raceService;
 
   late final RaceGeoController _geoController;
 
@@ -120,11 +118,9 @@ class RaceScreenController with ChangeNotifier {
     IEventBus? eventBus,
     IDeviceConnectionFactory? devicesFactory,
     RaceGeoController? geoController,
-    IRaceService? raceService,
   })  : _datePickerService = datePickerService ?? DatePickerService(),
         _eventBus = eventBus ?? EventBus.instance,
         _devicesFactory = devicesFactory ?? const DeviceConnectionFactoryImpl() {
-    _raceService = raceService ?? ServiceLocator.get<IRaceService>();
     this.flowController =
         flowController ?? MasterFlowController(raceController: this);
     _geoController = geoController ??
@@ -170,13 +166,15 @@ class RaceScreenController with ChangeNotifier {
       }
       notifyListeners();
 
-      // Start all three futures in parallel for efficient loading.
-      final raceF = masterRace.race;
-      final runnersF = masterRace.raceRunners;
-      final teamsF = masterRace.teams;
-      _race = await raceF;
-      _raceRunners = await runnersF;
-      _teams = await teamsF;
+      final results = await Future.wait([
+        masterRace.race,
+        masterRace.raceRunners,
+        masterRace.teams,
+      ]);
+
+      _race = results[0] as Race;
+      _raceRunners = results[1] as List<RaceRunner>;
+      _teams = results[2] as List<Team>;
 
       final flowState = _race!.flowState;
       final roleAllowsEdit = parentController.canEdit;
@@ -218,49 +216,42 @@ class RaceScreenController with ChangeNotifier {
   // Save orchestration
 
   Future<void> saveRaceDetails(BuildContext context) async {
-    if (_race == null) return;
-
-    // Parse values once — used for both the service call and in-memory update.
-    final raceName = form.nameController.text.trim();
-    final location = form.locationController.text;
-    final dateText = form.dateController.text;
-    final date = dateText.isNotEmpty ? DateTime.tryParse(dateText) : null;
-    final distanceText = form.distanceController.text;
-    final distance = double.tryParse(distanceText) ?? 0;
-    final unit = form.unitController.text;
-
-    await _raceService.saveRaceDetails(
+    await RaceService.saveRaceDetails(
       masterRace: masterRace,
-      currentRace: _race!,
-      raceName: raceName,
-      location: location,
-      date: date,
-      distance: distance,
-      unit: unit,
+      nameController: form.nameController,
+      locationController: form.locationController,
+      dateController: form.dateController,
+      distanceController: form.distanceController,
+      unitController: form.unitController,
     );
 
     // Update _race in memory from the saved form values instead of
     // re-fetching from the DB (eliminates a redundant read).
-    _race = _race!.copyWith(
-      raceName: raceName,
-      location: location,
-      raceDate: date,
-      distance: distance,
-      distanceUnit: unit,
-    );
+    if (_race != null) {
+      DateTime? date;
+      if (form.dateController.text.isNotEmpty) {
+        date = DateTime.tryParse(form.dateController.text);
+      }
+      final distance = double.tryParse(form.distanceController.text) ?? 0;
+      _race = _race!.copyWith(
+        raceName: form.nameController.text.trim(),
+        location: form.locationController.text,
+        raceDate: date,
+        distance: distance,
+        distanceUnit: form.unitController.text,
+      );
+    }
     notifyListeners();
 
     // Pass already-loaded race and teams — avoids two extra DB reads.
-    final race = _race;
-    if (race == null) return;
-    final setupComplete = await _raceService.checkSetupComplete(
-      race: race,
+    final setupComplete = await RaceService.checkSetupComplete(
+      race: _race!,
       teams: _teams ?? [],
       masterRace: masterRace,
-      name: raceName,
-      location: location,
-      date: dateText,
-      distance: distanceText,
+      nameController: form.nameController,
+      locationController: form.locationController,
+      dateController: form.dateController,
+      distanceController: form.distanceController,
     );
     if (setupComplete && context.mounted) {
       await updateRaceFlowState(context, Race.FLOW_SETUP_COMPLETED);
@@ -327,7 +318,7 @@ class RaceScreenController with ChangeNotifier {
 
     if (previousState == Race.FLOW_SETUP &&
         newState == Race.FLOW_SETUP_COMPLETED) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(Duration.zero, () {
         if (context.mounted) {
           DialogUtils.showMessageDialog(context,
               title: 'Setup Complete',
@@ -389,7 +380,8 @@ class RaceScreenController with ChangeNotifier {
 
   Future<void> navigateToRaceDetails(BuildContext context) async {
     _showingRunnersManagement = false;
-    await refreshRaceData(context); // _loadData inside already calls notifyListeners
+    await refreshRaceData(context);
+    notifyListeners();
   }
 
   Future<void> refreshRaceData(BuildContext context) async {
@@ -404,6 +396,15 @@ class RaceScreenController with ChangeNotifier {
     return flowState == Race.FLOW_PRE_RACE_COMPLETED ||
         flowState == Race.FLOW_POST_RACE;
   }
+
+  // ---------------------------------------------------------------------------
+  // Validation — thin delegations to RaceFormState
+
+  void validateName(String name) => form.validateName(name);
+  void validateLocation(String location) => form.validateLocation(location);
+  void validateDate(String dateString) => form.validateDate(dateString);
+  void validateDistance(String distanceString) =>
+      form.validateDistance(distanceString);
 
   // ---------------------------------------------------------------------------
   // Date picker

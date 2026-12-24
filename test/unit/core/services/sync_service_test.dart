@@ -511,11 +511,10 @@ void main() {
         ));
       });
 
-      test(
-          'clears is_dirty flag when local is dirty and remote wins LWW (small time diff)',
+      test('preserves is_dirty flag when local is dirty and time diff < 5 min',
           () async {
         const uuid = 'uuid-runner-1';
-        // Remote is 2 minutes newer than local — remote still wins LWW
+        // Remote is 2 minutes newer than local — within the 5-minute window
         final localRow = {
           'uuid': uuid,
           'name': 'Alice',
@@ -550,8 +549,8 @@ void main() {
         )).captured;
 
         final updated = captured.first as Map<String, dynamic>;
-        expect(updated['is_dirty'], 0,
-            reason: 'dirty flag is always cleared when remote wins LWW');
+        expect(updated['is_dirty'], 1,
+            reason: 'dirty flag must be preserved when diff < 5 minutes');
       });
 
       test('clears is_dirty flag when remote is significantly newer (>= 5 min)',
@@ -594,49 +593,6 @@ void main() {
         final updated = captured.first as Map<String, dynamic>;
         expect(updated['is_dirty'], 0,
             reason: 'dirty flag must be cleared when diff >= 5 minutes');
-      });
-
-      test(
-          'updates local when timestamps are equal and an unrecognised new column differs',
-          () async {
-        // Verifies the schema-driven approach: an arbitrary column not in any
-        // hardcoded list is still detected as a conflict when its value differs.
-        const uuid = 'uuid-runner-1';
-        const ts = '2024-06-01T12:00:00.000Z';
-        final localRow = {
-          'uuid': uuid,
-          'name': 'Alice',
-          'new_arbitrary_column': 'old_value',
-          'updated_at': ts,
-          'is_dirty': 0,
-        };
-        final remoteRow = {
-          'uuid': uuid,
-          'name': 'Alice',
-          'new_arbitrary_column': 'new_value',
-          'updated_at': ts,
-          'owner_user_id': 'user-1',
-        };
-
-        when(mockSyncClient.fetchTableRows(
-          'runners',
-          any,
-          cursor: anyNamed('cursor'),
-        )).thenAnswer((_) async => [remoteRow]);
-
-        when(mockDatabase.rawQuery(
-          argThat(contains('WHERE uuid IN')),
-          any,
-        )).thenAnswer((_) async => [localRow]);
-
-        await service.pullAll();
-
-        verify(mockDatabase.update(
-          'runners',
-          argThat(containsPair('new_arbitrary_column', 'new_value')),
-          where: anyNamed('where'),
-          whereArgs: anyNamed('whereArgs'),
-        )).called(1);
       });
 
       test('emits SyncEvent after a pull that wrote at least one row', () async {

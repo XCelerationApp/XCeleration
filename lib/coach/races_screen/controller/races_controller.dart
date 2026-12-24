@@ -22,7 +22,6 @@ import '../../race_screen/controller/race_screen_controller.dart';
 import '../../race_screen/screen/race_screen.dart';
 import '../services/races_service.dart';
 import 'i_parent_race_controller.dart';
-import 'race_creation_form_state.dart';
 
 class RacesController extends ChangeNotifier implements IParentRaceController {
   // Subscription to event bus events
@@ -40,47 +39,37 @@ class RacesController extends ChangeNotifier implements IParentRaceController {
   final IColorPickerDialogService _colorPickerDialogService;
 
   List<Race> races = [];
+  final TextEditingController nameController = TextEditingController();
+  final TextEditingController locationController = TextEditingController();
+  final TextEditingController dateController = TextEditingController();
+  final TextEditingController distanceController = TextEditingController();
+  final TextEditingController unitController = TextEditingController();
+  final TextEditingController userLocationController = TextEditingController();
+  final List<TextEditingController> teamControllers = [];
+  final List<Color> teamColors = [];
+  String unit = 'mi';
 
-  // All race creation form state is owned by this form object.
-  // Widgets that consumed controller.nameController etc. should now access
-  // the same-named getters below, which delegate to [form].
-  final RaceCreationFormState form = RaceCreationFormState();
+  final TutorialManager tutorialManager;
 
-  // Delegating getters — maintain backward compatibility with widgets that
-  // access form fields directly on the controller.
-  TextEditingController get nameController => form.nameController;
-  TextEditingController get locationController => form.locationController;
-  TextEditingController get dateController => form.dateController;
-  TextEditingController get distanceController => form.distanceController;
-  TextEditingController get unitController => form.unitController;
-  TextEditingController get userLocationController =>
-      form.userLocationController;
-  List<TextEditingController> get teamControllers => form.teamControllers;
-  List<Color> get teamColors => form.teamColors;
+  // Per-field error notifiers — each field widget listens only to its own notifier
+  final nameErrorNotifier = ValueNotifier<String?>(null);
+  final locationErrorNotifier = ValueNotifier<String?>(null);
+  final dateErrorNotifier = ValueNotifier<String?>(null);
+  final distanceErrorNotifier = ValueNotifier<String?>(null);
+  final locationButtonVisibleNotifier = ValueNotifier<bool>(true);
 
-  ValueNotifier<String?> get nameErrorNotifier => form.nameErrorNotifier;
-  ValueNotifier<String?> get locationErrorNotifier =>
-      form.locationErrorNotifier;
-  ValueNotifier<String?> get dateErrorNotifier => form.dateErrorNotifier;
-  ValueNotifier<String?> get distanceErrorNotifier =>
-      form.distanceErrorNotifier;
-  ValueNotifier<bool> get locationButtonVisibleNotifier =>
-      form.locationButtonVisibleNotifier;
+  // Getters/setters for backward compatibility
+  String? get nameError => nameErrorNotifier.value;
+  set nameError(String? v) => nameErrorNotifier.value = v;
+  String? get locationError => locationErrorNotifier.value;
+  set locationError(String? v) => locationErrorNotifier.value = v;
+  String? get dateError => dateErrorNotifier.value;
+  set dateError(String? v) => dateErrorNotifier.value = v;
+  String? get distanceError => distanceErrorNotifier.value;
+  set distanceError(String? v) => distanceErrorNotifier.value = v;
+  bool get isLocationButtonVisible => locationButtonVisibleNotifier.value;
+  set isLocationButtonVisible(bool v) => locationButtonVisibleNotifier.value = v;
 
-  String? get nameError => form.nameError;
-  set nameError(String? v) => form.nameError = v;
-  String? get locationError => form.locationError;
-  set locationError(String? v) => form.locationError = v;
-  String? get dateError => form.dateError;
-  set dateError(String? v) => form.dateError = v;
-  String? get distanceError => form.distanceError;
-  set distanceError(String? v) => form.distanceError = v;
-  bool get isLocationButtonVisible => form.isLocationButtonVisible;
-  set isLocationButtonVisible(bool v) => form.isLocationButtonVisible = v;
-
-  // teamsError intentionally remains a plain String? field (not ValueNotifier)
-  // because it is consumed via setSheetState in competing_teams_field.dart,
-  // not via a targeted ValueNotifier subscription.
   String? teamsError;
 
   @override
@@ -107,10 +96,13 @@ class RacesController extends ChangeNotifier implements IParentRaceController {
         _colorPickerDialogService =
             colorPickerDialogService ?? ColorPickerDialogService();
 
-  final TutorialManager tutorialManager;
-
   void initState(BuildContext context) {
     loadRaces();
+    teamControllers.add(TextEditingController());
+    teamControllers.add(TextEditingController());
+    teamColors.add(Colors.white);
+    teamColors.add(Colors.white);
+    unitController.text = 'mi';
     _postFrameCallbackScheduler.addPostFrameCallback(() {
       final role = canEdit ? Role.coach : Role.spectator;
       RoleBar.showInstructionsSheet(context, role).then((_) {
@@ -138,18 +130,20 @@ class RacesController extends ChangeNotifier implements IParentRaceController {
     ]);
   }
 
-  void updateLocationButtonVisibility() =>
-      form.updateLocationButtonVisibility();
+  void updateLocationButtonVisibility() {
+    locationButtonVisibleNotifier.value =
+        locationController.text.trim() != userLocationController.text.trim();
+  }
 
   // Method to add a new TextEditingController
   void addTeamField() {
-    form.addTeamField();
+    teamControllers.add(TextEditingController());
+    teamColors.add(Colors.white);
     notifyListeners();
   }
 
   Future<void> showCreateRaceSheet(BuildContext context) async {
-    form.reset();
-    teamsError = null;
+    resetControllers();
 
     // Show the race creation sheet and await the returned race ID
     final int? newRaceId = await sheet(
@@ -159,66 +153,92 @@ class RacesController extends ChangeNotifier implements IParentRaceController {
     );
 
     // If a valid race ID was returned and the context is still mounted,
-    // navigate to the race screen. The first sheet() already awaited its own
-    // dismissal, so the UI has settled — no delay needed.
+    // navigate to the race screen
     if (newRaceId != null && context.mounted) {
+      // Add a small delay to let the UI settle after sheet dismissal
+      await Future.delayed(const Duration(milliseconds: 300));
       final masterRace = MasterRace.getInstance(newRaceId);
-      await _openRaceSheet(context, masterRace);
+
+      if (context.mounted) {
+        await sheet(
+          context: context,
+          body: ChangeNotifierProvider(
+            create: (ctx) {
+              final raceController = RaceScreenController(
+                masterRace: masterRace,
+                parentController: this,
+              );
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                raceController.loadAllData(ctx);
+              });
+              return raceController;
+            },
+            child: RaceScreen(
+              masterRace: masterRace,
+              parentController: this,
+            ),
+          ),
+          takeUpScreen: false,
+          showHeader: true,
+        );
+        await loadRaces();
+      }
     }
   }
 
-  Future<void> _openRaceSheet(BuildContext context, MasterRace masterRace) async {
-    await sheet(
-      context: context,
-      body: ChangeNotifierProvider(
-        create: (ctx) {
-          final raceController = RaceScreenController(
-            masterRace: masterRace,
-            parentController: this,
-          );
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            raceController.loadAllData(ctx);
-          });
-          return raceController;
-        },
-        child: RaceScreen(
-          masterRace: masterRace,
-          parentController: this,
-        ),
-      ),
-      takeUpScreen: false,
-      showHeader: true,
-    );
-    await loadRaces();
-  }
-
   void validateName(String name) {
-    form.nameErrorNotifier.value = _racesService.validateName(name);
+    nameErrorNotifier.value = _racesService.validateName(name);
   }
 
   void validateLocation(String location) {
-    form.locationErrorNotifier.value = _racesService.validateLocation(location);
+    locationErrorNotifier.value = _racesService.validateLocation(location);
   }
 
   void validateDate(String dateString) {
-    form.dateErrorNotifier.value = _racesService.validateDate(dateString);
+    dateErrorNotifier.value = _racesService.validateDate(dateString);
   }
 
   void validateDistance(String distanceString) {
-    form.distanceErrorNotifier.value =
-        _racesService.validateDistance(distanceString);
+    distanceErrorNotifier.value = _racesService.validateDistance(distanceString);
   }
 
   void resetControllers() {
-    form.reset();
+    nameController.text = '';
+    locationController.text = '';
+    dateController.text = '';
+    distanceController.text = '';
+    userLocationController.text = '';
+    isLocationButtonVisible = true;
+    teamControllers.clear();
+    teamControllers.add(TextEditingController());
+    teamControllers.add(TextEditingController());
+    teamColors.clear();
+    teamColors.add(Colors.white);
+    teamColors.add(Colors.white);
+    unitController.text = 'mi';
+    nameErrorNotifier.value = null;
+    locationErrorNotifier.value = null;
+    dateErrorNotifier.value = null;
+    distanceErrorNotifier.value = null;
+    locationButtonVisibleNotifier.value = true;
     teamsError = null;
+
     notifyListeners();
   }
 
-  bool validateRaceName() => form.validateRaceName();
+  bool validateRaceName() {
+    if (nameController.text.trim().isEmpty) {
+      nameErrorNotifier.value = 'Race name is required';
+      return false;
+    }
+    nameErrorNotifier.value = null;
+    return true;
+  }
 
   // For simplified creation, we only validate the race name
-  bool validateRaceCreation() => form.validateRaceCreation();
+  bool validateRaceCreation() {
+    return validateRaceName();
+  }
 
   Future<void> getCurrentLocation(BuildContext context) async {
     try {
@@ -264,10 +284,10 @@ class RacesController extends ChangeNotifier implements IParentRaceController {
       if (!context.mounted) return; // Check if context is still valid
 
       final placemark = placemarks.first;
-      form.locationController.text =
+      locationController.text =
           '${placemark.subThoroughfare} ${placemark.thoroughfare}, ${placemark.locality}, ${placemark.administrativeArea} ${placemark.postalCode}';
-      form.userLocationController.text = form.locationController.text;
-      form.locationErrorNotifier.value = null;
+      userLocationController.text = locationController.text;
+      locationErrorNotifier.value = null;
       updateLocationButtonVisibility();
     } catch (e) {
       Logger.d('Error getting location: $e');
@@ -280,8 +300,8 @@ class RacesController extends ChangeNotifier implements IParentRaceController {
   Future<void> selectDate(BuildContext context) async {
     final DateTime? picked = await _datePickerService.pickDate(context);
     if (picked != null) {
-      form.dateController.text = picked.toLocal().toString().split(' ')[0];
-      form.dateErrorNotifier.value = null;
+      dateController.text = picked.toLocal().toString().split(' ')[0];
+      dateErrorNotifier.value = null;
     }
   }
 
@@ -289,13 +309,13 @@ class RacesController extends ChangeNotifier implements IParentRaceController {
       BuildContext context,
       StateSetter setSheetState,
       TextEditingController controller) {
-    final index = form.teamControllers.indexOf(controller);
+    final index = teamControllers.indexOf(controller);
     _colorPickerDialogService.showColorPicker(
       context,
-      currentColor: form.teamColors[index],
+      currentColor: teamColors[index],
       onColorChanged: (color) {
         setSheetState(() {
-          form.teamColors[index] = color;
+          teamColors[index] = color;
         });
       },
     );
@@ -316,7 +336,28 @@ class RacesController extends ChangeNotifier implements IParentRaceController {
     }
     final masterRace = MasterRace.getInstance(race.raceId!);
     if (!context.mounted) return;
-    await _openRaceSheet(context, masterRace);
+    await sheet(
+      context: context,
+      body: ChangeNotifierProvider(
+        create: (ctx) {
+          final raceController = RaceScreenController(
+            masterRace: masterRace,
+            parentController: this,
+          );
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            raceController.loadAllData(ctx);
+          });
+          return raceController;
+        },
+        child: RaceScreen(
+          masterRace: masterRace,
+          parentController: this,
+        ),
+      ),
+      takeUpScreen: false,
+      showHeader: true,
+    );
+    await loadRaces();
   }
 
   Future<void> deleteRace(Race race, BuildContext context) async {
@@ -369,7 +410,21 @@ class RacesController extends ChangeNotifier implements IParentRaceController {
 
   @override
   void dispose() {
-    form.dispose();
+    nameController.dispose();
+    locationController.dispose();
+    dateController.dispose();
+    distanceController.dispose();
+    userLocationController.dispose();
+    unitController.dispose();
+    for (var controller in teamControllers) {
+      controller.dispose();
+    }
+    teamColors.clear();
+    nameErrorNotifier.dispose();
+    locationErrorNotifier.dispose();
+    dateErrorNotifier.dispose();
+    distanceErrorNotifier.dispose();
+    locationButtonVisibleNotifier.dispose();
     tutorialManager.dispose();
     _eventSubscription?.cancel();
     _syncSubscription?.cancel();

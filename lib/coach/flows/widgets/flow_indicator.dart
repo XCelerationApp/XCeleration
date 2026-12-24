@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 
 // Enhanced progress indicator with animations
-class EnhancedFlowIndicator extends StatelessWidget {
+class EnhancedFlowIndicator extends StatefulWidget {
   final int totalSteps;
   final int currentStep;
   final VoidCallback? onBack;
@@ -15,6 +15,11 @@ class EnhancedFlowIndicator extends StatelessWidget {
   });
 
   @override
+  State<EnhancedFlowIndicator> createState() => _EnhancedFlowIndicatorState();
+}
+
+class _EnhancedFlowIndicatorState extends State<EnhancedFlowIndicator> {
+  @override
   Widget build(BuildContext context) {
     return SizedBox(
       height: 32,
@@ -22,7 +27,7 @@ class EnhancedFlowIndicator extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           // Back Button (if present)
-          if (onBack != null)
+          if (widget.onBack != null)
             Positioned(
               left: 16,
               top: 0,
@@ -31,7 +36,7 @@ class EnhancedFlowIndicator extends StatelessWidget {
                 child: IconButton(
                   icon: const Icon(Icons.arrow_back,
                       size: 24, color: Colors.black),
-                  onPressed: onBack,
+                  onPressed: widget.onBack,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                 ),
@@ -45,9 +50,9 @@ class EnhancedFlowIndicator extends StatelessWidget {
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(totalSteps, (index) {
-                  final isCurrentStep = index == currentStep;
-                  final isCompleted = index < currentStep;
+                children: List.generate(widget.totalSteps, (index) {
+                  final isCurrentStep = index == widget.currentStep;
+                  final isCompleted = index < widget.currentStep;
                   return Expanded(
                     flex: isCurrentStep ? 3 : 1,
                     child: AnimatedContainer(
@@ -55,7 +60,7 @@ class EnhancedFlowIndicator extends StatelessWidget {
                       curve: Curves.easeInOut,
                       height: 5,
                       margin: EdgeInsets.only(
-                        right: index < totalSteps - 1 ? 4 : 0,
+                        right: index < widget.totalSteps - 1 ? 4 : 0,
                       ),
                       decoration: BoxDecoration(
                         color: isCompleted || isCurrentStep

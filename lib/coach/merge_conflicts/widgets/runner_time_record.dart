@@ -112,8 +112,7 @@ class RunnerTimeRecord extends StatelessWidget {
                             final shouldAutofocus =
                                 chunk.lastInsertedIndex == chunkIndex;
                             if (shouldAutofocus) {
-                              WidgetsBinding.instance.addPostFrameCallback(
-                                  (_) => chunk.lastInsertedIndex = null);
+                              chunk.lastInsertedIndex = null;
                             }
                             return MissingTimeCell(
                               controller: record.timeController,

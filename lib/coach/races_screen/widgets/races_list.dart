@@ -21,20 +21,6 @@ class _RacesListState extends State<RacesList> {
   bool _finishedExpanded = true;
 
   @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onControllerChanged);
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    super.dispose();
-  }
-
-  void _onControllerChanged() => setState(() {});
-
-  @override
   Widget build(BuildContext context) {
     final List<Race> raceData = widget.controller.races;
     final finishedRaces =
@@ -190,7 +176,7 @@ class _CardItem extends _ListItem {
   Widget build(BuildContext context) {
     final card = RaceCard(
       race: race,
-      flowState: race.flowState ?? '',
+      flowState: race.flowState!,
       controller: controller,
       canEdit: canEdit,
     );

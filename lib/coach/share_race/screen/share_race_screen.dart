@@ -12,15 +12,17 @@ class ShareRaceScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ShareRaceController never calls notifyListeners() — no listener needed.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ShareFormatSelectionWidget(
-          controller: controller,
-        ),
-      ],
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ShareFormatSelectionWidget(
+            controller: controller,
+          ),
+        ],
+      ),
     );
   }
 }

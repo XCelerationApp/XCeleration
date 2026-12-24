@@ -27,7 +27,8 @@ class RaceDistanceField extends StatelessWidget {
               hint: '0.0',
               error: controller.form.errorFor(RaceField.distance),
               onChanged: (value) {
-                controller.form.applyValidation(RaceField.distance);
+                controller
+                    .validateDistance(controller.form.distanceController.text);
                 // Only trigger autosave when we have valid input
                 if (value.isNotEmpty &&
                     controller.form.errorFor(RaceField.distance) == null) {

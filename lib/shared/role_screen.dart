@@ -18,37 +18,9 @@ import '../core/theme/app_animations.dart';
 import '../core/theme/typography.dart';
 import '../core/components/page_route_animations.dart';
 import '../core/services/auth_service.dart';
-import '../core/services/i_remote_api_client.dart';
 import '../core/services/profile_service.dart';
 import '../core/services/remote_api_client.dart';
 import 'screens/sign_in_screen.dart';
-
-// ─── Shared animation helper ──────────────────────────────────────────────────
-
-/// Builds a staggered entrance [AnimationController] and per-item
-/// [CurvedAnimation] list for [count] items, then immediately starts the
-/// animation forward.
-///
-/// The caller is responsible for disposing both the controller and each
-/// [CurvedAnimation] in the returned list.
-({AnimationController controller, List<CurvedAnimation> animations})
-    _buildStaggeredAnimations(int count, TickerProvider vsync) {
-  final totalMs = 120 + (count - 1) * 80 + 400;
-  final controller = AnimationController(
-    vsync: vsync,
-    duration: Duration(milliseconds: totalMs),
-  )..forward();
-  final animations = List.generate(count, (i) {
-    final startMs = 120 + i * 80;
-    final endMs = startMs + 400;
-    return CurvedAnimation(
-      parent: controller,
-      curve: Interval(startMs / totalMs, endMs / totalMs,
-          curve: AppAnimations.enter),
-    );
-  });
-  return (controller: controller, animations: animations);
-}
 
 // ─── Role data ────────────────────────────────────────────────────────────────
 
@@ -328,9 +300,6 @@ class _AssistantScreenState extends State<_AssistantScreen>
   late final List<_RoleData> _roles;
   late final AnimationController _entranceController;
   late final List<CurvedAnimation> _rowAnimations;
-  // Cached controller — created once per tap, cleared after the screen pops.
-  // Prevents multiple live instances when the user taps rapidly.
-  BibNumberController? _bibController;
 
   @override
   void initState() {
@@ -347,10 +316,19 @@ class _AssistantScreenState extends State<_AssistantScreen>
         onPressed: _onRecorder,
       ),
     ];
-    final (:controller, :animations) =
-        _buildStaggeredAnimations(_roles.length, this);
-    _entranceController = controller;
-    _rowAnimations = animations;
+    final totalMs = 120 + (_roles.length - 1) * 80 + 400;
+    _entranceController = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: totalMs),
+    )..forward();
+    _rowAnimations = List.generate(_roles.length, (i) {
+      final startMs = 120 + i * 80;
+      final endMs = startMs + 400;
+      return CurvedAnimation(
+        parent: _entranceController,
+        curve: Interval(startMs / totalMs, endMs / totalMs, curve: AppAnimations.enter),
+      );
+    });
   }
 
   @override
@@ -366,29 +344,19 @@ class _AssistantScreenState extends State<_AssistantScreen>
         InitialPageRouteAnimation(child: const TimingScreen()),
       );
 
-  Future<void> _onRecorder() async {
-    // Guard: a session is already active; ignore the tap.
-    if (_bibController != null) return;
-    _bibController = BibNumberController(
-      storage: AssistantStorageService.instance,
-      tutorialManager: TutorialManager(),
-      demoRaceGenerator: const DemoRaceGeneratorImpl(),
-      deviceConnectionFactory: const DeviceConnectionFactoryImpl(),
-      scheduler: const PostFrameScheduler(),
-    );
-    if (!mounted) {
-      _bibController!.dispose();
-      _bibController = null;
-      return;
-    }
-    await Navigator.of(context).push(
-      InitialPageRouteAnimation(
-        child: BibNumberScreen(controller: _bibController!),
-      ),
-    );
-    // BibNumberScreen.dispose() has already disposed the controller.
-    _bibController = null;
-  }
+  void _onRecorder() => Navigator.of(context).push(
+        InitialPageRouteAnimation(
+          child: BibNumberScreen(
+            controller: BibNumberController(
+              storage: AssistantStorageService.instance,
+              tutorialManager: TutorialManager(),
+              demoRaceGenerator: const DemoRaceGeneratorImpl(),
+              deviceConnectionFactory: const DeviceConnectionFactoryImpl(),
+              scheduler: const PostFrameScheduler(),
+            ),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -523,12 +491,7 @@ const _gradientBg = BoxDecoration(
 // ─── Role selection screen ────────────────────────────────────────────────────
 
 class RoleScreen extends StatefulWidget {
-  // Optional service overrides — defaults to production implementations.
-  // Inject mocks in tests to avoid touching real singletons.
-  final IAuthService? authService;
-  final IRemoteApiClient? remoteApiClient;
-
-  const RoleScreen({super.key, this.authService, this.remoteApiClient});
+  const RoleScreen({super.key});
 
   @override
   State<RoleScreen> createState() => _RoleScreenState();
@@ -560,10 +523,19 @@ class _RoleScreenState extends State<RoleScreen>
         onPressed: _onSpectator,
       ),
     ];
-    final (:controller, :animations) =
-        _buildStaggeredAnimations(_roles.length, this);
-    _entranceController = controller;
-    _rowAnimations = animations;
+    final totalMs = 120 + (_roles.length - 1) * 80 + 400;
+    _entranceController = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: totalMs),
+    )..forward();
+    _rowAnimations = List.generate(_roles.length, (i) {
+      final startMs = 120 + i * 80;
+      final endMs = startMs + 400;
+      return CurvedAnimation(
+        parent: _entranceController,
+        curve: Interval(startMs / totalMs, endMs / totalMs, curve: AppAnimations.enter),
+      );
+    });
   }
 
   @override
@@ -576,16 +548,14 @@ class _RoleScreenState extends State<RoleScreen>
   }
 
   void _onCoach() {
-    final auth = widget.authService ?? AuthService.instance;
-    final remoteApi = widget.remoteApiClient ?? RemoteApiClient();
-    if (!auth.isSignedIn) {
+    if (!AuthService.instance.isSignedIn) {
       Navigator.of(context).push(
         InitialPageRouteAnimation(
           child: SignInScreen(
-            authService: auth,
+            authService: AuthService.instance,
             profileService: ProfileService(
-              remoteApi: remoteApi,
-              auth: auth,
+              remoteApi: RemoteApiClient(),
+              auth: AuthService.instance,
             ),
           ),
         ),

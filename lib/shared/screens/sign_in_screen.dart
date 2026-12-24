@@ -362,7 +362,7 @@ class _SignInHeader extends StatelessWidget {
 
 // ─── Form body ────────────────────────────────────────────────────────────────
 
-class _FormBody extends StatefulWidget {
+class _FormBody extends StatelessWidget {
   const _FormBody({
     required this.isLogin,
     required this.emailController,
@@ -398,22 +398,6 @@ class _FormBody extends StatefulWidget {
   final VoidCallback? onSwitchMode;
 
   @override
-  State<_FormBody> createState() => _FormBodyState();
-}
-
-class _FormBodyState extends State<_FormBody> {
-  late final Listenable _buttonListenable;
-
-  @override
-  void initState() {
-    super.initState();
-    _buttonListenable = Listenable.merge([
-      widget.emailController,
-      widget.passwordController,
-    ]);
-  }
-
-  @override
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
@@ -426,29 +410,29 @@ class _FormBodyState extends State<_FormBody> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _AuthTextField(
-            controller: widget.emailController,
-            focusNode: widget.emailFocus,
+            controller: emailController,
+            focusNode: emailFocus,
             label: 'Email',
-            error: widget.emailError,
+            error: emailError,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
-            onChanged: widget.onEmailChanged,
-            onSubmitted: (_) => widget.passwordFocus.requestFocus(),
-            disabled: widget.busy,
+            onChanged: onEmailChanged,
+            onSubmitted: (_) => passwordFocus.requestFocus(),
+            disabled: busy,
           ),
           const SizedBox(height: AppSpacing.lg),
           _AuthTextField(
-            controller: widget.passwordController,
-            focusNode: widget.passwordFocus,
+            controller: passwordController,
+            focusNode: passwordFocus,
             label: 'Password',
-            error: widget.passwordError,
-            obscureText: widget.obscure,
+            error: passwordError,
+            obscureText: obscure,
             textInputAction: TextInputAction.done,
-            onChanged: widget.onPasswordChanged,
-            onSubmitted: (_) => widget.onSubmit?.call(),
-            disabled: widget.busy,
+            onChanged: onPasswordChanged,
+            onSubmitted: (_) => onSubmit?.call(),
+            disabled: busy,
             suffix: TextButton(
-              onPressed: widget.onToggleObscure,
+              onPressed: onToggleObscure,
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.md),
@@ -456,18 +440,18 @@ class _FormBodyState extends State<_FormBody> {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: Text(
-                widget.obscure ? 'Show' : 'Hide',
+                obscure ? 'Show' : 'Hide',
                 style: AppTypography.smallBodySemibold
                     .copyWith(color: AppColors.mediumColor),
               ),
             ),
           ),
-          if (widget.isLogin) ...[
+          if (isLogin) ...[
             const SizedBox(height: AppSpacing.sm),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
-                onPressed: widget.onForgotPassword,
+                onPressed: onForgotPassword,
                 style: TextButton.styleFrom(
                   padding: EdgeInsets.zero,
                   foregroundColor: AppColors.primaryColor,
@@ -481,23 +465,23 @@ class _FormBodyState extends State<_FormBody> {
               ),
             ),
           ],
-          SizedBox(height: widget.isLogin ? AppSpacing.xl : AppSpacing.xxl),
+          SizedBox(height: isLogin ? AppSpacing.xl : AppSpacing.xxl),
           ListenableBuilder(
-            listenable: _buttonListenable,
+            listenable: Listenable.merge([emailController, passwordController]),
             builder: (context, _) {
-              final canSubmit = widget.emailController.text.trim().isNotEmpty &&
-                  widget.passwordController.text.length >= 6 &&
-                  !widget.busy;
+              final canSubmit = emailController.text.trim().isNotEmpty &&
+                  passwordController.text.length >= 6 &&
+                  !busy;
               return _SubmitButton(
-                isLogin: widget.isLogin,
+                isLogin: isLogin,
                 canSubmit: canSubmit,
-                busy: widget.busy,
-                onPressed: widget.onSubmit,
+                busy: busy,
+                onPressed: onSubmit,
               );
             },
           ),
           const SizedBox(height: AppSpacing.xl),
-          _ModeToggle(isLogin: widget.isLogin, onSwitch: widget.onSwitchMode),
+          _ModeToggle(isLogin: isLogin, onSwitch: onSwitchMode),
         ],
       ),
     );

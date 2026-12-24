@@ -28,7 +28,7 @@ class RaceDateField extends StatelessWidget {
           onPressed: () => controller.selectDate(context),
         ),
         onChanged: (value) {
-          controller.form.applyValidation(RaceField.date);
+          controller.validateDate(controller.form.dateController.text);
           if (onChanged != null) onChanged!(value);
         },
       ),

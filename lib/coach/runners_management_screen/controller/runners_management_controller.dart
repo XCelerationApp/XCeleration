@@ -12,7 +12,7 @@ import '../../../core/components/dialog_utils.dart';
 import '../../../core/components/runner_input_form.dart';
 import '../../../core/utils/file_processing.dart';
 import '../../../core/utils/sheet_utils.dart';
-import '../../../shared/models/database/i_master_race_resolver.dart';
+import '../../../shared/models/database/master_race.dart';
 import '../../../shared/models/database/runner.dart';
 import '../../../shared/models/database/team.dart';
 import '../../../core/components/create_team_sheet.dart';
@@ -23,6 +23,7 @@ import '../widgets/add_runners_to_team_sheet.dart';
 import '../widgets/add_runner_choice_sheet.dart';
 import '../widgets/add_team_choice_sheet.dart';
 import '../widgets/imported_runners_selection_sheet.dart';
+import '../widgets/recent_spreadsheets_sheet.dart';
 import '../widgets/spreadsheet_load_sheet.dart';
 
 class RunnersManagementController with ChangeNotifier {
@@ -31,8 +32,8 @@ class RunnersManagementController with ChangeNotifier {
   final bool isViewMode;
   bool showHeader = true;
 
-  // Use IMasterRaceResolver for all data management
-  final IMasterRaceResolver masterRace;
+  // Use MasterRace for all data management
+  final MasterRace masterRace;
 
   // Repository interfaces
   late final IRunnerRepository _runners;
@@ -60,13 +61,10 @@ class RunnersManagementController with ChangeNotifier {
     this.onContentChanged,
     this.isViewMode = false,
     Stream<SyncEvent>? syncStream,
-    IRunnerRepository? runners,
-    ITeamRepository? teams,
-    IRaceRepository? races,
   }) {
-    _runners = runners ?? ServiceLocator.get<IRunnerRepository>();
-    _teams = teams ?? ServiceLocator.get<ITeamRepository>();
-    _races = races ?? ServiceLocator.get<IRaceRepository>();
+    _runners = ServiceLocator.get<IRunnerRepository>();
+    _teams = ServiceLocator.get<ITeamRepository>();
+    _races = ServiceLocator.get<IRaceRepository>();
     // Create and store the listener function
     _masterRaceListener = () {
       // The listener's only job is to tell the UI to rebuild.
@@ -103,7 +101,7 @@ class RunnersManagementController with ChangeNotifier {
       }
 
       totalRunnerCount = raceRunners.length;
-      await _updateFilteredRaceRunners();
+      _updateFilteredRaceRunners();
       isLoading = false;
       notifyListeners();
       onContentChanged?.call();
@@ -122,16 +120,7 @@ class RunnersManagementController with ChangeNotifier {
   // SEARCH AND FILTERING
   // ============================================================================
 
-  Future<Map<Team, List<RaceRunner>>> get filteredSearchResults =>
-      masterRace.filteredSearchResults;
-
-  void setSearchAttribute(String value) {
-    searchAttribute = value;
-    notifyListeners();
-    filterRaceRunners(searchController.text.trim());
-  }
-
-  Future<void> filterRaceRunners(String query) async {
+  void filterRaceRunners(String query) async {
     final searchAttr = (() {
       switch (searchAttribute) {
         case 'All':
@@ -153,8 +142,8 @@ class RunnersManagementController with ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _updateFilteredRaceRunners() async {
-    await filterRaceRunners(searchController.text);
+  void _updateFilteredRaceRunners() async {
+    filterRaceRunners(searchController.text);
   }
   // ============================================================================
   // RUNNER OPERATIONS
@@ -379,7 +368,7 @@ class RunnersManagementController with ChangeNotifier {
         runnerId: runnerId,
         teamId: newTeamId,
       ));
-    }
+    } else {}
   }
 
   // ============================================================================
@@ -678,15 +667,28 @@ class RunnersManagementController with ChangeNotifier {
   }
 
   Future<void> loadSpreadsheet(BuildContext context, Team team) async {
-    final bool? useGoogleDrive = await showSpreadsheetLoadSheet(context);
-    if (useGoogleDrive == null) return;
+    final action = await showSpreadsheetLoadSheet(context);
+    if (action == null) return;
     if (!context.mounted) return;
 
     try {
-      final List<Map<String, dynamic>> importData = await processSpreadsheet(
-        context,
-        useGoogleDrive: useGoogleDrive,
-      );
+      List<Map<String, dynamic>> importData;
+
+      if (action == SpreadsheetImportAction.recent) {
+        // Show the recent spreadsheets picker and process the selected file.
+        final file = await sheet(
+          context: context,
+          title: 'Previously Selected',
+          body: const RecentSpreadsheetsSheet(),
+        );
+        if (file == null || !context.mounted) return;
+        importData = await processSpreadsheetFromFile(context, file);
+      } else {
+        importData = await processSpreadsheet(
+          context,
+          useGoogleDrive: action == SpreadsheetImportAction.googleDrive,
+        );
+      }
 
       if (importData.isEmpty) {
         if (context.mounted) {
@@ -891,24 +893,24 @@ class RunnersManagementController with ChangeNotifier {
       final raceRunners = await masterRace.raceRunners;
       totalRunnerCount = raceRunners.length;
 
-      // Update filtered results and notify UI
-      await _updateFilteredRaceRunners();
-      notifyListeners();
+      // Update filtered results
+      _updateFilteredRaceRunners();
 
+      // Notify UI
       onContentChanged?.call();
     } catch (e) {
       Logger.e('Error: $e');
     }
   }
 
-  Future<bool?> showSpreadsheetLoadSheet(BuildContext context) async {
-    final result = await sheet(
+  Future<SpreadsheetImportAction?> showSpreadsheetLoadSheet(
+      BuildContext context) async {
+    return await sheet(
       context: context,
       title: 'Import Runners',
       titleSize: 24,
       body: const SpreadsheetLoadSheet(),
     );
-    return result?['useGoogleDrive'] ?? false;
   }
 
   @override

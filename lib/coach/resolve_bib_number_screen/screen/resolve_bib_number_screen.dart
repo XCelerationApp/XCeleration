@@ -9,6 +9,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/components/runner_input_form.dart';
 import 'package:xceleration/core/utils/color_utils.dart';
 import 'package:xceleration/shared/models/database/race_runner.dart';
+import 'package:xceleration/shared/models/database/team.dart';
 
 class ResolveBibNumberScreen extends StatefulWidget {
   final List<RaceRunner> raceRunners;
@@ -32,6 +33,8 @@ class ResolveBibNumberScreen extends StatefulWidget {
 
 class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
   late ResolveBibNumberController _controller;
+  List<Team> _teams = [];
+  bool _isLoadingTeams = true;
   bool _isUnknownConflict = true;
 
   @override
@@ -43,7 +46,7 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
       onComplete: widget.onComplete,
       raceRunner: widget.raceRunner,
     );
-    _controller.loadTeams();
+    _loadTeams();
 
     // Detect conflict type and set up form accordingly
     _setupFormForConflictType();
@@ -82,31 +85,39 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
 
   @override
   void dispose() {
-    _controller.dispose();
+    // Controller will be disposed through the Provider
     super.dispose();
   }
 
-  Future<void> _handleSubmit(RaceRunner raceRunner) async {
-    final name = raceRunner.runner.name;
-    final grade = raceRunner.runner.grade;
-    final teamName = raceRunner.team.name;
-    final bib = raceRunner.runner.bibNumber;
+  Future<void> _loadTeams() async {
+    try {
+      // Load teams using the controller's teams getter (from MasterRace)
+      final teams = await _controller.teams;
 
-    if (name == null || grade == null || teamName == null || bib == null) {
-      if (mounted) {
-        DialogUtils.showErrorDialog(
-          context,
-          message: 'Runner is missing required fields (name, grade, team, or bib number).',
-        );
-      }
-      return;
+      // Check if widget is still mounted before calling setState
+      if (!mounted) return;
+
+      setState(() {
+        _teams = teams;
+        _isLoadingTeams = false;
+      });
+    } catch (e) {
+      // Check if widget is still mounted before calling setState
+      if (!mounted) return;
+
+      setState(() {
+        _teams = [];
+        _isLoadingTeams = false;
+      });
     }
+  }
 
+  Future<void> _handleSubmit(RaceRunner raceRunner) async {
     // Transfer form data to controller for resolution
-    _controller.nameController.text = name;
-    _controller.gradeController.text = grade.toString();
-    _controller.teamController.text = teamName;
-    _controller.bibController.text = bib;
+    _controller.nameController.text = raceRunner.runner.name!;
+    _controller.gradeController.text = raceRunner.runner.grade!.toString();
+    _controller.teamController.text = raceRunner.team.name!;
+    _controller.bibController.text = raceRunner.runner.bibNumber!;
 
     final error = await _controller.createNewRunner();
     if (error != null && mounted) {
@@ -114,8 +125,8 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
     }
   }
 
-  Widget _buildCreateNewForm(ResolveBibNumberController controller) {
-    if (controller.isLoadingTeams) {
+  Widget _buildCreateNewForm() {
+    if (_isLoadingTeams) {
       return const Expanded(
         child: Center(
           child: CircularProgressIndicator(),
@@ -127,14 +138,14 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
       child: SingleChildScrollView(
         child: RunnerInputForm(
           raceId: widget.raceId,
-          initialRaceRunner: controller.raceRunner,
-          teamOptions: controller.teamsList,
+          initialRaceRunner: _controller.raceRunner,
+          teamOptions: _teams,
           onSubmit: _handleSubmit,
-          getRunnerByBib: controller.masterRace.getRunnerByBib,
+          getRunnerByBib: _controller.masterRace.getRunnerByBib,
           submitButtonText: 'Create New Runner',
           useSheetLayout: false,
           showBibField: true,
-          bibController: controller.bibController,
+          bibController: _controller.bibController,
         ),
       ),
     );
@@ -225,9 +236,10 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
                       child: SharedActionButton(
                         text: 'Choose Existing Runner',
                         icon: Icons.person_search,
+                        // isSelected: !_controller.showCreateNew,
                         isPrimary: !_controller.showCreateNew,
                         onPressed: () {
-                          _controller.setShowCreateNew(false);
+                          _controller.showCreateNew = false;
                           _controller.searchRunners(
                               _controller.searchController.text);
                         },
@@ -239,6 +251,7 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
                       child: SharedActionButton(
                         text: 'Create New Runner',
                         icon: Icons.person_add,
+                        // isSelected: _controller.showCreateNew,
                         isPrimary: _controller.showCreateNew,
                         onPressed: () {
                           _controller.setShowCreateNew(true);
@@ -270,7 +283,7 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
                               ],
                             ),
                           )
-                        : _buildCreateNewForm(controller);
+                        : _buildCreateNewForm();
                   },
                 ),
               ],

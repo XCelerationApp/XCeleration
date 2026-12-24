@@ -71,20 +71,6 @@
       "Edit(ios/Flutter/GeneratedPluginRegistrant.*)"
     ]
   },
-  "hooks": {
-    "PostToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "jq -r '.tool_input.command' | grep -q 'build_runner' && python3 scripts/fix_mock_ignores.py || true",
-            "statusMessage": "Fixing duplicate ignores in mock files…"
-          }
-        ]
-      }
-    ]
-  },
   "enableAllProjectMcpServers": true,
   "enabledMcpjsonServers": [
     "github",
