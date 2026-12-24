@@ -13,6 +13,8 @@ import '../utils/dialog_utils.dart';
 import '../utils/button_utils.dart';
 import '../device_connection_service.dart';
 import '../role_functions.dart';
+import '../utils/tutorial_manager.dart';
+import 'package:flutter_portal/flutter_portal.dart';
 
 class TimingScreen extends StatefulWidget {
   const TimingScreen({super.key});
@@ -26,10 +28,10 @@ class _TimingScreenState extends State<TimingScreen> with TickerProviderStateMix
   late final AudioPlayer _audioPlayer;
   bool _isAudioPlayerReady = false;
   late final TabController _tabController;
-  
   late TimingData _timingData;
   List<Map<String, dynamic>> get _records => _timingData.records;
-  
+  final tutorialManager = TutorialManager();
+  late Widget roleBar;
 
   @override
   void initState() {
@@ -37,7 +39,46 @@ class _TimingScreenState extends State<TimingScreen> with TickerProviderStateMix
     _initializeControllers();
     _initAudioPlayer();
   }
-  
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    
+    // Initialize role bar
+    roleBar = buildRoleBar(context, 'timer', 'Race Timing');
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _setupTutorials();
+    });
+  }
+
+  void _setupTutorials() {
+    // tutorialManager.addTutorialStep(
+    //   TutorialStep(
+    //     id: 'swipe_tutorial',
+    //     config: const CoachMarkConfig(
+    //       title: 'Swipe items right to delete/edit them',
+    //       icon: Icons.swipe,
+    //       position: CoachMarkPosition.center,
+    //     ),
+    //   ),
+    // );
+
+    // tutorialManager.addTutorialStep(
+    //   TutorialStep(
+    //     id: 'role_tutorial',
+    //     config: const CoachMarkConfig(
+    //       title: 'Click role bar to switch roles',
+    //       icon: Icons.touch_app,
+    //       position: CoachMarkPosition.top,
+    //     ),
+    //     target: roleBar,
+    //   ),
+    // );
+
+    // tutorialManager.showTutorials(context);
+  }
+
   void _initializeControllers() {
     _tabController = TabController(length: 3, vsync: this);
     _audioPlayer = AudioPlayer();
@@ -362,18 +403,12 @@ class _TimingScreenState extends State<TimingScreen> with TickerProviderStateMix
     final endTime = _timingData.endTime;
 
     return Scaffold(
-      // appBar: AppBar(
-      //   title: const Text('Race Timing'),
-      //   actions: [
-      //     changeRoleButton(context, 'timer'),
-      //   ],
-      // ),
       body: Padding(
         padding: const EdgeInsets.fromLTRB(16.0, 0, 16.0, 16.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            buildRoleBar(context, 'timer', 'Race Timing'),
+            roleBar,
             const SizedBox(height: 16),
             _buildTimerDisplay(startTime, endTime),
             _buildControlButtons(startTime),

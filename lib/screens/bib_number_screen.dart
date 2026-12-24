@@ -15,6 +15,7 @@ import '../device_connection_service.dart';
 // import 'race_screen.dart';
 import '../role_functions.dart';
 import 'dart:io';
+import '../utils/tutorial_manager.dart';
 
 class BibNumberScreen extends StatefulWidget {
   // final Race? race;
@@ -26,8 +27,8 @@ class BibNumberScreen extends StatefulWidget {
 
 class _BibNumberScreenState extends State<BibNumberScreen> {
   // late Race race;
-  // List<dynamic> _runners = [{'bib_number': '1234', 'name': 'Teo Donnelley', 'school': 'AW', 'grade': '11'}];
-  List<dynamic> _runners = [];
+  List<dynamic> _runners = [{'bib_number': '1234', 'name': 'Teo Donnelley', 'school': 'AW', 'grade': '11'}];
+  // List<dynamic> _runners = [];
   Map<DeviceName, Map<String, dynamic>> otherDevices = createOtherDeviceList(
     DeviceName.bibRecorder,
     DeviceType.browserDevice,
@@ -35,10 +36,53 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
 
   final ScrollController _scrollController = ScrollController();
 
+  final tutorialManager = TutorialManager();
+
+  late Widget roleBar;
+
   @override
   void initState() {
     super.initState();
     _checkForRunners();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    
+    // Initialize role bar
+    roleBar = buildRoleBar(context, 'bib recorder', 'Record Bibs');
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _setupTutorials();
+    });
+  }
+
+  void _setupTutorials() {
+    // tutorialManager.addTutorialStep(
+    //   TutorialStep(
+    //     id: 'swipe_tutorial',
+    //     config: const CoachMarkConfig(
+    //       title: 'Swipe items right to delete/edit them',
+    //       icon: Icons.swipe,
+    //       position: CoachMarkPosition.center,
+    //     ),
+    //   ),
+    // );
+
+    // tutorialManager.addTutorialStep(
+    //   TutorialStep(
+    //     id: 'role_tutorial',
+    //     config: const CoachMarkConfig(
+    //       title: 'Click role bar to switch roles',
+    //       icon: Icons.touch_app,
+    //       position: CoachMarkPosition.top,
+    //     ),
+    //     target: roleBar,
+    //   ),
+    // );
+
+    // tutorialManager.showTutorials(context);
   }
 
   Future<void> _checkForRunners() async{
@@ -481,7 +525,7 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
           padding: const EdgeInsets.fromLTRB(16.0, 0, 16.0, 16.0),
           child: Column(
             children: [
-              buildRoleBar(context, 'bib recorder', 'Record Bibs'),
+              roleBar,
               const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8.0),

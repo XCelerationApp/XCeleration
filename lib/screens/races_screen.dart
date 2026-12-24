@@ -16,6 +16,8 @@ import '../utils/sheet_utils.dart';
 import 'dart:convert';
 import 'package:intl/intl.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import '../utils/tutorial_manager.dart';
+import 'package:flutter_portal/flutter_portal.dart';
 
 class RacesScreen extends StatefulWidget {
   const RacesScreen({super.key});
@@ -28,15 +30,8 @@ class RacesScreen extends StatefulWidget {
 class _RacesScreenState extends State<RacesScreen> {
   List<Race> races = [];
   bool isLocationButtonVisible = true;
-  final nameController = TextEditingController();
-  final locationController = TextEditingController();
-  final dateController = TextEditingController();
-  final distanceController = TextEditingController();
-  final userlocationController = TextEditingController();
-  List<TextEditingController> _teamControllers = [];
-  List<Color> _teamColors = [];
-  String unit = 'miles';
-  
+  final tutorialManager = TutorialManager();
+
   // Focus nodes
   final nameFocus = FocusNode();
   final locationFocus = FocusNode();
@@ -50,36 +45,22 @@ class _RacesScreenState extends State<RacesScreen> {
   String? distanceError;
   String? teamsError;
 
-  final _inputDecoration = InputDecoration(
-    filled: true,
-    fillColor: Colors.grey[200],
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide.none,
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: AppColors.primaryColor, width: 2),
-    ),
-    errorBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: Colors.red, width: 1),
-    ),
-    focusedErrorBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: Colors.red, width: 2),
-    ),
-    errorStyle: TextStyle(
-      color: Colors.red,
-      fontSize: 12,
-    ),
-    contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-  );
+  final nameController = TextEditingController();
+  final locationController = TextEditingController();
+  final dateController = TextEditingController();
+  final distanceController = TextEditingController();
+  final userlocationController = TextEditingController();
+  List<TextEditingController> _teamControllers = [];
+  List<Color> _teamColors = [];
+  String unit = 'miles';
+
 
   @override
   void initState() {
     super.initState();
     _loadRaces();
+
+    // Initialize team controllers and colors
     _teamControllers.add(TextEditingController());
     _teamControllers.add(TextEditingController());
     _teamColors.add(Colors.white);
@@ -90,6 +71,20 @@ class _RacesScreenState extends State<RacesScreen> {
     locationFocus.addListener(_validateLocation);
     dateFocus.addListener(_validateDate);
     distanceFocus.addListener(_validateDistance);
+    
+    // Start tutorial after frame is built
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _setupTutorials();
+    });
+  }
+
+ 
+
+  void _setupTutorials() {
+    tutorialManager.startTutorial([
+      // 'swipe_tutorial',
+      // 'role_bar_tutorial',
+    ]);
   }
 
   @override
@@ -410,7 +405,30 @@ class _RacesScreenState extends State<RacesScreen> {
           child: TextFormField(
             controller: nameController,
             focusNode: nameFocus,
-            decoration: _inputDecoration.copyWith(
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: Colors.grey[200],
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: AppColors.primaryColor, width: 2),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.red, width: 1),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.red, width: 2),
+              ),
+              errorStyle: TextStyle(
+                color: Colors.red,
+                fontSize: 12,
+              ),
+              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
               hintText: 'Enter race name',
               errorText: nameError,
             ),
@@ -462,7 +480,30 @@ class _RacesScreenState extends State<RacesScreen> {
               Expanded(
                 child: TextFormField(
                   controller: controller,
-                  decoration: _inputDecoration.copyWith(
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: Colors.grey[200],
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: AppColors.primaryColor, width: 2),
+                    ),
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.red, width: 1),
+                    ),
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.red, width: 2),
+                    ),
+                    errorStyle: TextStyle(
+                      color: Colors.red,
+                      fontSize: 12,
+                    ),
+                    contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                     hintText: 'Team name',
                   ),
                   onChanged: (value) {
@@ -560,7 +601,30 @@ class _RacesScreenState extends State<RacesScreen> {
                 child: TextFormField(
                   controller: locationController,
                   focusNode: locationFocus,
-                  decoration: _inputDecoration.copyWith(
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: Colors.grey[200],
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: AppColors.primaryColor, width: 2),
+                    ),
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.red, width: 1),
+                    ),
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.red, width: 2),
+                    ),
+                    errorStyle: TextStyle(
+                      color: Colors.red,
+                      fontSize: 12,
+                    ),
+                    contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                     hintText: (Platform.isIOS || Platform.isAndroid) 
                       ? 'Other location'
                       : 'Enter race location',
@@ -630,7 +694,30 @@ class _RacesScreenState extends State<RacesScreen> {
           child: TextFormField(
             controller: dateController,
             focusNode: dateFocus,
-            decoration: _inputDecoration.copyWith(
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: Colors.grey[200],
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: AppColors.primaryColor, width: 2),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.red, width: 1),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.red, width: 2),
+              ),
+              errorStyle: TextStyle(
+                color: Colors.red,
+                fontSize: 12,
+              ),
+              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
               hintText: 'YYYY-MM-DD',
               errorText: dateError,
               suffixIcon: IconButton(
@@ -706,7 +793,30 @@ class _RacesScreenState extends State<RacesScreen> {
                 child: TextFormField(
                   controller: distanceController,
                   focusNode: distanceFocus,
-                  decoration: _inputDecoration.copyWith(
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: Colors.grey[200],
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: AppColors.primaryColor, width: 2),
+                    ),
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.red, width: 1),
+                    ),
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.red, width: 2),
+                    ),
+                    errorStyle: TextStyle(
+                      color: Colors.red,
+                      fontSize: 12,
+                    ),
+                    contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                     hintText: '0.0',
                     errorText: distanceError,
                   ),
@@ -852,16 +962,21 @@ class _RacesScreenState extends State<RacesScreen> {
       context: context,
       isScrollControlled: true,
       enableDrag: true,
-      useSafeArea: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.92,
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(16),
         ),
       ),
-      builder: (context) => SizedBox(
-        height: MediaQuery.of(context).size.height * 0.9,
-        child: RaceInfoScreen(
-          raceId: raceId,
+      builder: (context) => DraggableScrollableSheet(
+        expand: false,
+        builder: (context, scrollController) => SingleChildScrollView(
+          controller: scrollController,
+          child: RaceInfoScreen(
+            raceId: raceId,
+          ),
         ),
       ),
     );
@@ -1074,7 +1189,7 @@ class _RacesScreenState extends State<RacesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    Widget body = Scaffold(
       floatingActionButton: FloatingActionButton(
         onPressed: () => _showCreateRaceSheet(context),
         tooltip: 'Create new race',
@@ -1085,20 +1200,32 @@ class _RacesScreenState extends State<RacesScreen> {
         padding: const EdgeInsets.fromLTRB(16.0, 0, 16.0, 16.0),
         child: Column(
           children: [
-            buildRoleBar(context, 'coach', 'Races'),
+            CoachMark(
+              id: 'role_bar_tutorial',
+              tutorialManager: tutorialManager,
+              config: const CoachMarkConfig(
+                title: 'Switch Roles',
+                description: 'Click here to switch between Coach, Timer, and Bib Recorder roles',
+                icon: Icons.touch_app,
+                type: CoachMarkType.targeted,
+                backgroundColor: Color(0xFF1976D2), // Slightly darker blue
+                elevation: 12,
+              ),
+              child: buildRoleBar(context, 'coach', 'Coach'),
+            ),
             const SizedBox(height: 15),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8.0),
                 child: FutureBuilder<List<Race>>(
                   future: DatabaseHelper.instance.getAllRaces(),
-                  builder: (context, snapshot){
+                  builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return Center(child: CircularProgressIndicator());
                     } else if (snapshot.hasError) {
                       return Center(child: Text('Error: ${snapshot.error}'));
                     } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                      return Center(child: Text('No races found.'));
+                      return Center(child: Text('No races yet.'));
                     }
                     races = snapshot.data ?? [];
 
@@ -1111,10 +1238,27 @@ class _RacesScreenState extends State<RacesScreen> {
                   },
                 ),
               ),
-            )
-          ]
+            ),
+          ],
+        ),
       ),
-      )
+    );
+
+    return Portal(
+      child: CoachMark(
+        id: 'swipe_tutorial',
+        tutorialManager: tutorialManager,
+        config: const CoachMarkConfig(
+          title: 'Swipe to Delete or Edit',
+          description: 'Swipe right to edit or delete items',
+          icon: Icons.swipe,
+          type: CoachMarkType.general,
+          backgroundColor: Color(0xFF1976D2), // Match the role bar tutorial
+          elevation: 12,
+          width: 280,
+        ),
+        child: body,
+      ),
     );
   }
 }
