@@ -27,6 +27,7 @@ jobs:
         id: check-pr
         uses: actions/github-script@v7
         with:
+          github-token: ${{ secrets.PERSONAL_ACCESS_TOKEN || github.token }}
           script: |
             const { owner, repo } = context.repo;
             const branch = context.ref.replace('refs/heads/', '');
@@ -58,12 +59,17 @@ jobs:
         if: steps.check-pr.outputs.has_pr == 'false'
         uses: actions/github-script@v7
         with:
+          github-token: ${{ secrets.PERSONAL_ACCESS_TOKEN || github.token }}
           script: |
             const { owner, repo } = context.repo;
             const branch = context.ref.replace('refs/heads/', '');
             const baseBranch = 'dev';
             
             console.log('🚀 Creating draft PR for branch: ' + branch + ' → ' + baseBranch);
+            
+            // Check if we're using a Personal Access Token
+            const usingPAT = '${{ secrets.PERSONAL_ACCESS_TOKEN }}' !== '';
+            console.log('🔑 Using authentication: ' + (usingPAT ? 'Personal Access Token' : 'GitHub Token'));
             
             // Get the latest commit info for a better title
             const { data: commit } = await github.rest.repos.getCommit({
@@ -84,15 +90,15 @@ jobs:
               ? branchTitle 
               : branchTitle + ': ' + firstLine;
             
-            // Generate PR body
-            const body = "## 🚧 Draft PR - Auto-created\\n\\n" +
-              "This PR was automatically created for branch `" + branch + "`.\\n\\n" +
-              "### Latest Changes\\n" +
-              "- " + firstLine + "\\n\\n" +
-              "### Branch Info\\n" +
-              "- **Source**: `" + branch + "`\\n" +
-              "- **Target**: `" + baseBranch + "`\\n" +
-              "- **Latest Commit**: " + context.sha.substring(0, 7) + "\\n\\n" +
+            // Generate PR body using proper newlines
+            const body = "## 🚧 Draft PR - Auto-created\n\n" +
+              "This PR was automatically created for branch `" + branch + "`.\n\n" +
+              "### Latest Changes\n" +
+              "- " + firstLine + "\n\n" +
+              "### Branch Info\n" +
+              "- **Source**: `" + branch + "`\n" +
+              "- **Target**: `" + baseBranch + "`\n" +
+              "- **Latest Commit**: " + context.sha.substring(0, 7) + "\n\n" +
               "**Note**: This is a draft PR. Please review, update the description, and mark as ready for review when complete.";
 
             try {
@@ -113,12 +119,12 @@ jobs:
                 owner,
                 repo,
                 issue_number: pr.number,
-                body: "🤖 **Auto-created Draft PR**\\n\\n" +
-                      "This PR was automatically created when you pushed to the `" + branch + "` branch.\\n\\n" +
-                      "**Next steps:**\\n" +
-                      "1. 📝 Update this description with details about your changes\\n" +
-                      "2. ✅ Ensure your code passes CI checks\\n" +
-                      "3. 🔄 Mark as 'Ready for review' when complete\\n\\n" +
+                body: "🤖 **Auto-created Draft PR**\n\n" +
+                      "This PR was automatically created when you pushed to the `" + branch + "` branch.\n\n" +
+                      "**Next steps:**\n" +
+                      "1. 📝 Update this description with details about your changes\n" +
+                      "2. ✅ Ensure your code passes CI checks\n" +
+                      "3. 🔄 Mark as 'Ready for review' when complete\n\n" +
                       "The PR will automatically run CI checks once created. Happy coding! 🚀"
               });
               
@@ -127,6 +133,10 @@ jobs:
               
               if (error.message.includes('No commits between')) {
                 console.log('ℹ️ Branch ' + branch + ' has no new commits compared to ' + baseBranch);
+              } else if (error.message.includes('not permitted to create')) {
+                console.log('🔒 GitHub Actions is restricted from creating PRs. Consider:');
+                console.log('1. Enable "Allow GitHub Actions to create pull requests" in repository settings');
+                console.log('2. Add a PERSONAL_ACCESS_TOKEN secret with repo permissions');
               } else {
                 throw error;
               }
