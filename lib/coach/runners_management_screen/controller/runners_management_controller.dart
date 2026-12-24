@@ -20,6 +20,8 @@ import '../widgets/existing_teams_browser_sheet.dart';
 import '../widgets/edit_team_sheet.dart';
 import '../../../shared/models/database/race_participant.dart';
 import '../widgets/add_runners_to_team_sheet.dart';
+import '../widgets/add_runner_choice_sheet.dart';
+import '../widgets/add_team_choice_sheet.dart';
 import '../widgets/imported_runners_selection_sheet.dart';
 import '../widgets/spreadsheet_load_sheet.dart';
 
@@ -44,6 +46,7 @@ class RunnersManagementController with ChangeNotifier {
 
   // UI state
   bool isLoading = true;
+  int totalRunnerCount = 0;
   String searchAttribute = 'All';
   final TextEditingController searchController = TextEditingController();
 
@@ -96,6 +99,7 @@ class RunnersManagementController with ChangeNotifier {
         _initialRaceRunners = List.from(raceRunners);
       }
 
+      totalRunnerCount = raceRunners.length;
       _updateFilteredRaceRunners();
       isLoading = false;
       notifyListeners();
@@ -405,6 +409,43 @@ class RunnersManagementController with ChangeNotifier {
     await loadSpreadsheet(context, team);
   }
 
+  Future<void> showAddTeamChoiceSheet(BuildContext context) async {
+    final otherTeams = await masterRace.getOtherTeams();
+    if (!context.mounted) return;
+    await sheet(
+      context: context,
+      title: 'Add Team',
+      body: AddTeamChoiceSheet(
+        showImportFromPreviousRace: otherTeams.isNotEmpty,
+        onImportFromPreviousRace: () async {
+          Navigator.of(context).pop();
+          if (!context.mounted) return;
+          await showExistingTeamsBrowser(context);
+        },
+        onImportFromSpreadsheet: () async {
+          Navigator.of(context).pop();
+          if (!context.mounted) return;
+          await showImportTeamFromSpreadsheet(context);
+        },
+        onCreateTeam: () async {
+          Navigator.of(context).pop();
+          if (!context.mounted) return;
+          await showCreateTeamSheet(context);
+        },
+      ),
+    );
+  }
+
+  Future<void> showImportTeamFromSpreadsheet(BuildContext context) async {
+    // TODO(XCE-257): implement full team import from spreadsheet
+    if (!context.mounted) return;
+    DialogUtils.showMessageDialog(
+      context,
+      title: 'Coming Soon',
+      message: 'This feature is not yet enabled.',
+    );
+  }
+
   Future<void> showCreateTeamSheet(BuildContext context) async {
     final createdTeam = await sheet(
       context: context,
@@ -427,31 +468,37 @@ class RunnersManagementController with ChangeNotifier {
     }
   }
 
+  Future<void> showAddRunnerChoiceSheet(BuildContext context, Team team) async {
+    await sheet(
+      context: context,
+      title: 'Add Runner',
+      body: AddRunnerChoiceSheet(
+        onAddManually: () async {
+          Navigator.of(context).pop();
+          if (!context.mounted) return;
+          await showAddRunnersToTeamSheet(context, team);
+        },
+        onImportFromSpreadsheet: () async {
+          Navigator.of(context).pop();
+          if (!context.mounted) return;
+          await showImportRunnersToTeam(context, team);
+        },
+      ),
+    );
+  }
+
   Future<void> showAddRunnersToTeamSheet(
       BuildContext context, Team team) async {
     await sheet(
       context: context,
-      title: 'Add Runners to ${team.abbreviation}',
+      title: 'Add Runner to ${team.abbreviation ?? team.name ?? "Team"}',
       body: AddRunnersToTeamSheet(
-        masterRace: masterRace,
         team: team,
-        onComplete: (selectedRunnerIds) async {
-          // Add selected existing runners in bulk to avoid repeated rebuilds
-          final participants = selectedRunnerIds
-              .map((runnerId) => RaceParticipant(
-                    raceId: masterRace.raceId,
-                    runnerId: runnerId,
-                    teamId: team.teamId!,
-                  ))
-              .toList();
-          if (participants.isNotEmpty) {
-            await masterRace.addRaceParticipantsBulk(participants);
-          }
+        raceId: masterRace.raceId,
+        getRunnerByBib: _runners.getRunnerByBib,
+        onSubmit: (raceRunner) async {
+          await handleRunnerSubmission(context, raceRunner);
           onContentChanged?.call();
-          await loadData();
-        },
-        onRequestManualAdd: () async {
-          await showAddRunnerToTeam(context, team);
           await loadData();
         },
       ),
@@ -641,8 +688,26 @@ class RunnersManagementController with ChangeNotifier {
         return;
       }
 
-      // Let the user select which imported rows to add
       if (!context.mounted) return;
+      await _importRunnersFromData(context, team, importData);
+    } catch (e) {
+      Logger.e('Error handling spreadsheet load: $e');
+      if (context.mounted) {
+        DialogUtils.showMessageDialog(
+          context,
+          title: 'Error',
+          message: 'Error importing runners: $e',
+        );
+      }
+    }
+  }
+
+  Future<void> _importRunnersFromData(
+    BuildContext context,
+    Team team,
+    List<Map<String, dynamic>> importData,
+  ) async {
+      // Let the user select which imported rows to add
       final selectedRows = await sheet(
         context: context,
         title: 'Select Runners to Add',
@@ -801,16 +866,6 @@ class RunnersManagementController with ChangeNotifier {
       }
 
       onContentChanged?.call();
-    } catch (e) {
-      Logger.e('Error handling spreadsheet load: $e');
-      if (context.mounted) {
-        DialogUtils.showMessageDialog(
-          context,
-          title: 'Error',
-          message: 'Error importing runners: $e',
-        );
-      }
-    }
   }
 
   // ============================================================================
