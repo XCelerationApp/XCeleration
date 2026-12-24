@@ -1,4 +1,5 @@
 Functionality:
+- move encoding logic from database helper to encoder utils
 - error proof wireless connection
 - add downloading of race results if QR and wireless dont work
 - non local database
@@ -38,6 +39,7 @@ Runners Management screen:
 
 Bib Number screen:
 - make bib number count look better
+- move more logic to the controller
 
 Races screen:
 - put error text under text boxes

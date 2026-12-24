@@ -63,10 +63,6 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
     );
     
     _checkForRunners();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _setupTutorials();
-    });
   }
 
   void _setupTutorials() {
@@ -101,41 +97,15 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
                       context: context,
                       title: 'Load Runners',
                       body: deviceConnectionWidget(
-                        DeviceName.coach,
+                        DeviceName.bibRecorder,
                         DeviceType.browserDevice,
-                        DeviceConnectionService.createOtherDeviceList(
-                          DeviceName.coach,
-                          DeviceType.browserDevice,
-                        ),
+                        otherDevices,
+                        callback: () {
+                          Navigator.pop(context);
+                          loadRunners();
+                        },
                       ),
                     );
-                    await DeviceConnectionService.waitForDataTransferCompletion(otherDevices);
-                    setState(() {
-                      final data = otherDevices[DeviceName.coach]?['data'];
-                      if (data != null) {
-                        final runners = jsonDecode(data);
-                        if (runners.runtimeType != List || runners.isEmpty) {
-                          DialogUtils.showErrorDialog(context, 
-                            message: 'Invalid data received from bib recorder. Please try again.');
-                        }
-                        final runnerInCorrectFormat = runners.every((runner) => runner.containsKey('bib_number') && runner.containsKey('name') && runner.containsKey('school') && runner.containsKey('grade'));
-                        if (!runnerInCorrectFormat) {
-                          DialogUtils.showErrorDialog(context, 
-                            message: 'Invalid data received from bib recorder. Please try again.');
-                        }
-
-                        if (_runners.isNotEmpty) _runners.clear();
-                        debugPrint('Runners loaded: $runners');
-                        _runners.addAll(runners);
-                      }
-                    });
-                    if (_runners.isNotEmpty && context.mounted) {
-                      Navigator.pop(context);  
-                      _controller.handleBibNumber('');
-                    }
-                    else {
-                      debugPrint('No runners loaded');
-                    }
                   },
                 ),
               ],
@@ -143,6 +113,43 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
           },
         );
       });
+    }
+  }
+
+  void loadRunners() {
+    setState(() {
+      print('Other devices: ${otherDevices}');
+      final data = otherDevices[DeviceName.coach]?['data'];
+      if (data != null) {
+        final runners = jsonDecode(data);
+        if (runners.runtimeType != List || runners.isEmpty) {
+          DialogUtils.showErrorDialog(context, 
+            message: 'Invalid data received from bib recorder. Please try again.');
+        }
+        final runnerInCorrectFormat = runners.every((runner) => runner.containsKey('bib_number') && runner.containsKey('name') && runner.containsKey('school') && runner.containsKey('grade'));
+        if (!runnerInCorrectFormat) {
+          DialogUtils.showErrorDialog(context, 
+            message: 'Invalid data received from bib recorder. Please try again.');
+        }
+
+        if (_runners.isNotEmpty) _runners.clear();
+        debugPrint('Runners loaded: $runners');
+        _runners.addAll(runners);
+      } else {
+        DialogUtils.showErrorDialog(context, 
+          message: 'No data received from bib recorder. Please try again.');
+      }
+    });
+    if (_runners.isNotEmpty && context.mounted) {
+      Navigator.pop(context);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _setupTutorials();
+      });  
+      _controller.handleBibNumber('');
+    }
+    else {
+      debugPrint('No runners loaded');
     }
   }
 
