@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:xceleration/core/services/service_locator.dart';
 import 'package:xceleration/core/utils/i_database_helper.dart';
 import 'package:xceleration/core/utils/logger.dart';
 import 'package:xceleration/shared/models/database/race_runner.dart';
 import 'package:xceleration/shared/models/database/team_participant.dart';
-import '../../../core/components/dropup_button.dart';
-import 'package:flutter/services.dart';
-import 'package:xceleration/core/theme/typography.dart';
 import '../../../core/components/dialog_utils.dart';
 import '../../../core/components/runner_input_form.dart';
 import '../../../core/utils/file_processing.dart';
@@ -19,6 +17,7 @@ import '../widgets/edit_team_sheet.dart';
 import '../../../shared/models/database/race_participant.dart';
 import '../widgets/add_runners_to_team_sheet.dart';
 import '../widgets/imported_runners_selection_sheet.dart';
+import '../widgets/spreadsheet_load_sheet.dart';
 
 class RunnersManagementController with ChangeNotifier {
   final VoidCallback? onBack;
@@ -50,7 +49,7 @@ class RunnersManagementController with ChangeNotifier {
     this.onContentChanged,
     this.isViewMode = false,
   }) {
-    db = masterRace.db;
+    db = ServiceLocator.get<IDatabaseHelper>();
     // Create and store the listener function
     _masterRaceListener = () {
       // The listener's only job is to tell the UI to rebuild.
@@ -176,7 +175,7 @@ class RunnersManagementController with ChangeNotifier {
           initialRaceRunner: raceRunner,
           // For create, must pass runnerTeam; for edit, selection is allowed within options
           runnerTeam: isEditing ? null : team,
-          getRunnerByBib: masterRace.db.getRunnerByBib,
+          getRunnerByBib: db.getRunnerByBib,
           onSubmit: (RaceRunner raceRunner) async {
             await handleRunnerSubmission(context, raceRunner);
           },
@@ -196,7 +195,7 @@ class RunnersManagementController with ChangeNotifier {
     try {
       final int targetTeamId = raceRunner.team.teamId!;
       final existingRunner =
-          await masterRace.db.getRunnerByBib(raceRunner.runner.bibNumber!);
+          await db.getRunnerByBib(raceRunner.runner.bibNumber!);
       if (!context.mounted) {
         return;
       }
@@ -239,7 +238,7 @@ class RunnersManagementController with ChangeNotifier {
 
     // Remove current runner's race mapping if it exists
     if (oldRunnerId != null) {
-      final currentRp = await masterRace.db.getRaceParticipant(
+      final currentRp = await db.getRaceParticipant(
         RaceParticipant(
           raceId: masterRace.raceId,
           runnerId: oldRunnerId,
@@ -257,14 +256,14 @@ class RunnersManagementController with ChangeNotifier {
       bibNumber: raceRunner.runner.bibNumber,
       grade: raceRunner.runner.grade,
     );
-    await masterRace.db.updateRunner(updatedExisting);
+    await db.updateRunner(updatedExisting);
 
     // Update team mappings for the existing runner
     await _updateRunnerTeamMappings(existingRunner.runnerId!, targetTeamId);
 
     // If there was an old distinct runner, delete it globally so only one remains
     if (oldRunnerId != null && oldRunnerId != existingRunner.runnerId) {
-      await masterRace.db.deleteRunnerEverywhere(oldRunnerId);
+      await db.deleteRunnerEverywhere(oldRunnerId);
     }
 
     // Force refresh and close
@@ -276,10 +275,10 @@ class RunnersManagementController with ChangeNotifier {
 
   Future<void> _createNewRunner(RaceRunner raceRunner, int targetTeamId) async {
     // Create new runner
-    final newRunnerId = await masterRace.db.createRunner(raceRunner.runner);
+    final newRunnerId = await db.createRunner(raceRunner.runner);
 
     // Add to team roster
-    await masterRace.db.addRunnerToTeam(targetTeamId, newRunnerId);
+    await db.addRunnerToTeam(targetTeamId, newRunnerId);
 
     // Add to race
     await masterRace.addRaceParticipant(RaceParticipant(
@@ -292,7 +291,7 @@ class RunnersManagementController with ChangeNotifier {
   Future<void> _updateExistingRunner(
       RaceRunner raceRunner, int targetTeamId) async {
     // Update runner details and team mappings
-    await masterRace.db.updateRunnerWithTeams(
+    await db.updateRunnerWithTeams(
       runner: raceRunner.runner,
       newTeamId: targetTeamId,
       raceIdForTeamUpdate: masterRace.raceId,
@@ -301,10 +300,10 @@ class RunnersManagementController with ChangeNotifier {
     // Ensure no duplicates by bib remain after an update
     final currentId = raceRunner.runner.runnerId!;
     final bib = raceRunner.runner.bibNumber!;
-    final allWithBib = await masterRace.db.getRunnersByBibAll(bib);
+    final allWithBib = await db.getRunnersByBibAll(bib);
     for (final r in allWithBib) {
       if (r.runnerId != null && r.runnerId != currentId) {
-        await masterRace.db.deleteRunnerEverywhere(r.runnerId!);
+        await db.deleteRunnerEverywhere(r.runnerId!);
       }
     }
 
@@ -318,10 +317,10 @@ class RunnersManagementController with ChangeNotifier {
 
   Future<void> _updateRunnerTeamMappings(int runnerId, int newTeamId) async {
     // Update global team roster
-    await masterRace.db.setRunnerTeam(runnerId, newTeamId);
+    await db.setRunnerTeam(runnerId, newTeamId);
 
     // Check if runner is already in this race
-    final existingRp = await masterRace.db.getRaceParticipant(
+    final existingRp = await db.getRaceParticipant(
       RaceParticipant(
         raceId: masterRace.raceId,
         runnerId: runnerId,
@@ -337,7 +336,7 @@ class RunnersManagementController with ChangeNotifier {
       ));
     } else if (existingRp.teamId != newTeamId) {
       // Update team in race
-      await masterRace.db.updateRaceParticipantTeam(
+      await db.updateRaceParticipantTeam(
         raceId: masterRace.raceId,
         runnerId: runnerId,
         newTeamId: newTeamId,
@@ -823,155 +822,9 @@ class RunnersManagementController with ChangeNotifier {
       context: context,
       title: 'Import Runners',
       titleSize: 24,
-      body: StatefulBuilder(
-        builder: (BuildContext context, StateSetter setState) {
-          return Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Icon
-                Container(
-                  width: 80,
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF2F2F2),
-                    borderRadius: BorderRadius.circular(40),
-                  ),
-                  child: const Icon(
-                    Icons.insert_drive_file_outlined,
-                    color: Color(0xFFE2572B),
-                    size: 40,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                const Text(
-                  'Import Runners from Spreadsheet',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Import your runners from a CSV or Excel spreadsheet. Recommended header: "Athlete #, First, Last, Year, M/F".',
-                  style: AppTypography.bodyMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 20),
-                TextButton(
-                  onPressed: () => showSampleSpreadsheet(context),
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFE2572B),
-                  ),
-                  child: const Text(
-                    'View Sample Spreadsheet',
-                    style: AppTypography.bodyMedium,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  child: DropupButton<Map<String, dynamic>>(
-                    onSelected: (result) {
-                      if (result != null) {
-                        Navigator.pop(context, result);
-                      }
-                    },
-                    verticalOffset: 0,
-                    elevation: 8,
-                    menuShape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    menuColor: Colors.white,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFE2572B),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    items: [
-                      PopupMenuItem<Map<String, dynamic>>(
-                        value: {'useGoogleDrive': true},
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('Select Google Sheet',
-                                style: TextStyle(fontWeight: FontWeight.w500)),
-                            Icon(Icons.arrow_forward_ios,
-                                color: Color(0xFFE2572B), size: 20),
-                          ],
-                        ),
-                      ),
-                      PopupMenuItem<Map<String, dynamic>>(
-                        value: {'useGoogleDrive': false},
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('Select Local File',
-                                style: TextStyle(fontWeight: FontWeight.w500)),
-                            Icon(Icons.arrow_forward_ios,
-                                color: Color(0xFFE2572B), size: 20),
-                          ],
-                        ),
-                      ),
-                    ],
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.file_upload, size: 20, color: Colors.white),
-                        SizedBox(width: 8),
-                        Text('Import Spreadsheet',
-                            style: AppTypography.bodyMedium),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+      body: const SpreadsheetLoadSheet(),
     );
     return result['useGoogleDrive'] ?? false;
-  }
-
-  Future<void> showSampleSpreadsheet(BuildContext context) async {
-    final file = await rootBundle
-        .loadString('assets/sample_sheets/sample_spreadsheet.csv');
-
-    if (!context.mounted) return;
-
-    final lines = file.split('\n');
-    final table = Table(
-      border: TableBorder.all(color: Colors.grey),
-      children: lines.map((line) {
-        final cells = line.split(',');
-        return TableRow(
-          children: cells.map((cell) {
-            return TableCell(
-              verticalAlignment: TableCellVerticalAlignment.middle,
-              child: Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: Text(cell),
-              ),
-            );
-          }).toList(),
-        );
-      }).toList(),
-    );
-
-    await sheet(
-      context: context,
-      title: 'Sample Spreadsheet',
-      body: SingleChildScrollView(child: table),
-    );
   }
 
   @override

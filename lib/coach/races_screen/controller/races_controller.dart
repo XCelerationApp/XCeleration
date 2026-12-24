@@ -16,10 +16,13 @@ import '../../../core/services/event_bus.dart';
 import 'dart:async';
 import '../../../shared/role_bar/models/role_enums.dart';
 import '../../../shared/role_bar/role_bar.dart';
+import 'package:provider/provider.dart';
 import '../../race_screen/controller/race_screen_controller.dart';
+import '../../race_screen/screen/race_screen.dart';
 import '../services/races_service.dart';
+import 'i_parent_race_controller.dart';
 
-class RacesController extends ChangeNotifier {
+class RacesController extends ChangeNotifier implements IParentRaceController {
   // Subscription to event bus events
   StreamSubscription? _eventSubscription;
 
@@ -52,6 +55,7 @@ class RacesController extends ChangeNotifier {
   String? distanceError;
   String? teamsError;
 
+  @override
   final bool canEdit;
 
   RacesController({
@@ -123,14 +127,7 @@ class RacesController extends ChangeNotifier {
     final int? newRaceId = await sheet(
       context: context,
       title: 'Create New Race',
-      body: StatefulBuilder(
-        builder: (BuildContext context, StateSetter setSheetState) {
-          return RaceCreationSheet(
-            controller: this,
-            setSheetState: setSheetState,
-          );
-        },
-      ),
+      body: RaceCreationSheet(controller: this),
     );
 
     // If a valid race ID was returned and the context is still mounted,
@@ -141,33 +138,50 @@ class RacesController extends ChangeNotifier {
       final masterRace = MasterRace.getInstance(newRaceId);
 
       if (context.mounted) {
-        await RaceController.showRaceScreen(context, this, masterRace);
+        await sheet(
+          context: context,
+          body: ChangeNotifierProvider(
+            create: (ctx) {
+              final raceController = RaceController(
+                masterRace: masterRace,
+                parentController: this,
+              );
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                raceController.loadAllData(ctx);
+              });
+              return raceController;
+            },
+            child: RaceScreen(
+              masterRace: masterRace,
+              parentController: this,
+            ),
+          ),
+          takeUpScreen: false,
+          showHeader: true,
+        );
+        await loadRaces();
       }
     }
   }
 
-  void validateName(name, StateSetter setSheetState) {
-    setSheetState(() {
-      nameError = _racesService.validateName(name);
-    });
+  void validateName(String name) {
+    nameError = _racesService.validateName(name);
+    notifyListeners();
   }
 
-  void validateLocation(String location, StateSetter setSheetState) {
-    setSheetState(() {
-      locationError = _racesService.validateLocation(location);
-    });
+  void validateLocation(String location) {
+    locationError = _racesService.validateLocation(location);
+    notifyListeners();
   }
 
-  void validateDate(String dateString, StateSetter setSheetState) {
-    setSheetState(() {
-      dateError = _racesService.validateDate(dateString);
-    });
+  void validateDate(String dateString) {
+    dateError = _racesService.validateDate(dateString);
+    notifyListeners();
   }
 
-  void validateDistance(String distanceString, StateSetter setSheetState) {
-    setSheetState(() {
-      distanceError = _racesService.validateDistance(distanceString);
-    });
+  void validateDistance(String distanceString) {
+    distanceError = _racesService.validateDistance(distanceString);
+    notifyListeners();
   }
 
   void resetControllers() {
@@ -306,7 +320,29 @@ class RacesController extends ChangeNotifier {
       return;
     }
     final masterRace = MasterRace.getInstance(race.raceId!);
-    await RaceController.showRaceScreen(context, this, masterRace);
+    if (!context.mounted) return;
+    await sheet(
+      context: context,
+      body: ChangeNotifierProvider(
+        create: (ctx) {
+          final raceController = RaceController(
+            masterRace: masterRace,
+            parentController: this,
+          );
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            raceController.loadAllData(ctx);
+          });
+          return raceController;
+        },
+        child: RaceScreen(
+          masterRace: masterRace,
+          parentController: this,
+        ),
+      ),
+      takeUpScreen: false,
+      showHeader: true,
+    );
+    await loadRaces();
   }
 
   Future<void> deleteRace(Race race, BuildContext context) async {
@@ -351,6 +387,7 @@ class RacesController extends ChangeNotifier {
     await loadRaces(); // Refresh the races list
   }
 
+  @override
   Future<void> loadRaces() async {
     races = await _racesService.loadRaces();
     notifyListeners();

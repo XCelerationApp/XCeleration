@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
 import 'package:xceleration/coach/runners_management_screen/controller/runners_management_controller.dart';
+import 'package:xceleration/core/services/service_locator.dart';
 import 'package:xceleration/core/utils/database_helper.dart';
+import 'package:xceleration/core/utils/i_database_helper.dart';
 import 'package:xceleration/shared/models/database/master_race.dart';
 import 'package:xceleration/shared/models/database/base_models.dart';
 
@@ -51,7 +53,7 @@ void main() {
     mockDb = MockDatabaseHelper();
 
     when(mockMasterRace.raceId).thenReturn(1);
-    when(mockMasterRace.db).thenReturn(mockDb);
+    ServiceLocator.register<IDatabaseHelper>(mockDb);
     when(mockMasterRace.raceRunners).thenAnswer((_) async => [testRaceRunner]);
     when(mockMasterRace.searchRaceRunners(any, any)).thenAnswer((_) async {});
 
@@ -60,6 +62,7 @@ void main() {
 
   tearDown(() {
     controller.dispose();
+    ServiceLocator.reset();
   });
 
   group('RunnersManagementController', () {
@@ -308,6 +311,108 @@ void main() {
           // Old distinct runner (1) was deleted globally
           verify(mockDb.deleteRunnerEverywhere(1)).called(1);
         });
+      });
+    });
+
+    // -------------------------------------------------------------------------
+    group('confirmAndDeleteTeam', () {
+      testWidgets('removes team from race, calls loadData, returns true on confirm', (tester) async {
+        when(mockMasterRace.removeTeamFromRace(any)).thenAnswer((_) async {});
+        var called = false;
+        final ctrl = RunnersManagementController(
+          masterRace: mockMasterRace,
+          onContentChanged: () => called = true,
+        );
+        addTearDown(ctrl.dispose);
+
+        late Future<bool> result;
+        await tester.pumpWidget(MaterialApp(
+          home: Builder(builder: (context) {
+            return TextButton(
+              onPressed: () {
+                result = ctrl.confirmAndDeleteTeam(context, testTeam);
+              },
+              child: const Text('trigger'),
+            );
+          }),
+        ));
+
+        await tester.tap(find.text('trigger'));
+        await tester.pump(); // show dialog
+        await tester.tap(find.text('Remove'));
+        await tester.pump(); // process tap — dialog starts closing
+        await tester.pump(const Duration(milliseconds: 300)); // finish close animation
+
+        expect(await result, isTrue);
+        expect(called, isTrue);
+        verify(mockMasterRace.removeTeamFromRace(any)).called(1);
+      });
+
+      testWidgets('returns false when user cancels dialog', (tester) async {
+        late Future<bool> result;
+        await tester.pumpWidget(MaterialApp(
+          home: Builder(builder: (context) {
+            return TextButton(
+              onPressed: () {
+                result = controller.confirmAndDeleteTeam(context, testTeam);
+              },
+              child: const Text('trigger'),
+            );
+          }),
+        ));
+
+        await tester.tap(find.text('trigger'));
+        await tester.pump(); // show dialog
+        await tester.tap(find.text('Cancel'));
+        await tester.pump(); // process tap
+        await tester.pump(const Duration(milliseconds: 300)); // finish close animation
+
+        expect(await result, isFalse);
+        verifyNever(mockMasterRace.removeTeamFromRace(any));
+      });
+
+      testWidgets('returns false when removeTeamFromRace throws', (tester) async {
+        when(mockMasterRace.removeTeamFromRace(any))
+            .thenAnswer((_) async => throw Exception('delete failed'));
+
+        late Future<bool> result;
+        await tester.pumpWidget(MaterialApp(
+          home: Builder(builder: (context) {
+            return TextButton(
+              onPressed: () {
+                result = controller.confirmAndDeleteTeam(context, testTeam);
+              },
+              child: const Text('trigger'),
+            );
+          }),
+        ));
+
+        await tester.tap(find.text('trigger'));
+        await tester.pump(); // show dialog
+        await tester.tap(find.text('Remove'));
+        await tester.pump(); // process tap
+        await tester.pump(const Duration(milliseconds: 300)); // finish close animation
+
+        expect(await result, isFalse);
+      });
+    });
+
+    // -------------------------------------------------------------------------
+    group('forceRefresh', () {
+      test('invalidates cache and calls onContentChanged', () async {
+        var called = false;
+        final ctrl = RunnersManagementController(
+          masterRace: mockMasterRace,
+          onContentChanged: () => called = true,
+        );
+        addTearDown(ctrl.dispose);
+
+        await ctrl.forceRefresh();
+
+        verify(mockMasterRace.invalidateCache()).called(1);
+        verify(mockMasterRace.searchRaceRunners(any, any))
+            .called(greaterThanOrEqualTo(1));
+        expect(called, isTrue);
       });
     });
   });
