@@ -106,7 +106,8 @@ CREATE TABLE IF NOT EXISTS race_results (
   runner_id INTEGER NOT NULL,
   runner_uuid TEXT,
   race_uuid TEXT,
-  team_id INTEGER,  -- Added team_id column
+  team_id INTEGER,
+  team_uuid TEXT,
   place INTEGER,
   finish_time INTEGER,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,

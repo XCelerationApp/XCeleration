@@ -112,6 +112,7 @@ class RaceResult {
       'runner_id': runner?.runnerId,
       'runner_uuid': runner?.uuid,
       'team_id': team?.teamId,
+      'team_uuid': team?.uuid,
       'place': place,
       'finish_time': finishTime?.inMilliseconds,
       'created_at': createdAt?.toIso8601String(),

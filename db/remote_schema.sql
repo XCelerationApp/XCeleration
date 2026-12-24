@@ -230,7 +230,8 @@ create table if not exists public.race_results (
   race_uuid     uuid                references public.races(uuid)   on delete cascade,
   runner_id     bigint,             -- nullable legacy FK (app no longer sends)
   race_id       bigint,             -- nullable legacy FK (app no longer sends)
-  team_id       bigint,             -- optional team association
+  team_id       bigint,             -- nullable legacy FK (app no longer sends)
+  team_uuid     uuid                references public.teams(uuid) on delete set null,
   owner_user_id uuid        not null,
   place         integer,
   finish_time   integer,            -- milliseconds

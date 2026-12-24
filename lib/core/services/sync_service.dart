@@ -187,6 +187,11 @@ class SyncService implements ISyncService {
       SET race_uuid = (SELECT uuid FROM races WHERE races.race_id = race_results.race_id)
       WHERE race_uuid IS NULL
     ''');
+    await db.rawUpdate('''
+      UPDATE race_results
+      SET team_uuid = (SELECT uuid FROM teams WHERE teams.team_id = race_results.team_id)
+      WHERE team_uuid IS NULL AND team_id IS NOT NULL
+    ''');
 
     // Populate race_uuid, runner_uuid, team_uuid for race_participants
     await db.rawUpdate('''
@@ -548,6 +553,7 @@ class SyncService implements ISyncService {
       copy.remove('result_id');
       copy.remove('runner_id');
       copy.remove('race_id');
+      copy.remove('team_id');
 
       final runnerUuid = copy['runner_uuid'];
       final raceUuid = copy['race_uuid'];
@@ -1074,14 +1080,17 @@ class SyncService implements ISyncService {
     );
     if (data.isEmpty) return;
 
-    // Batch-resolve all runner_uuids and race_uuids to local integer IDs
+    // Batch-resolve all runner_uuids, race_uuids, and team_uuids to local integer IDs
     final runnerUuids =
         data.map((r) => r['runner_uuid']).whereType<String>().toSet().toList();
     final raceUuids =
         data.map((r) => r['race_uuid']).whereType<String>().toSet().toList();
+    final teamUuids =
+        data.map((r) => r['team_uuid']).whereType<String>().toSet().toList();
 
     final runnerUuidToId = <String, int>{};
     final raceUuidToId = <String, int>{};
+    final teamUuidToId = <String, int>{};
 
     if (runnerUuids.isNotEmpty) {
       final qMarks = List.filled(runnerUuids.length, '?').join(',');
@@ -1098,6 +1107,14 @@ class SyncService implements ISyncService {
           'SELECT uuid, race_id FROM races WHERE uuid IN ($qMarks)', raceUuids);
       for (final r in rows) {
         raceUuidToId[r['uuid'] as String] = r['race_id'] as int;
+      }
+    }
+    if (teamUuids.isNotEmpty) {
+      final qMarks = List.filled(teamUuids.length, '?').join(',');
+      final rows = await db.rawQuery(
+          'SELECT uuid, team_id FROM teams WHERE uuid IN ($qMarks)', teamUuids);
+      for (final r in rows) {
+        teamUuidToId[r['uuid'] as String] = r['team_id'] as int;
       }
     }
 
@@ -1164,6 +1181,7 @@ class SyncService implements ISyncService {
 
       final runnerUuid = remote['runner_uuid'] as String?;
       final raceUuid = remote['race_uuid'] as String?;
+      final teamUuid = remote['team_uuid'] as String?;
 
       if (runnerUuid == null || raceUuid == null) {
         Logger.d(
@@ -1187,6 +1205,10 @@ class SyncService implements ISyncService {
       // Inject resolved local integer IDs
       remote['runner_id'] = runnerId;
       remote['race_id'] = raceId;
+      if (teamUuid != null) {
+        final teamId = teamUuidToId[teamUuid];
+        if (teamId != null) remote['team_id'] = teamId;
+      }
 
       final locals = localsByUuid.containsKey(uuid)
           ? [localsByUuid[uuid]!]
