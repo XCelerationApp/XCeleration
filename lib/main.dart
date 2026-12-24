@@ -1,389 +1,176 @@
-import 'dart:io';
+// import 'dart:io'; // Unused
 import 'package:flutter/material.dart';
-// import 'screens/timing_screen.dart';
-// import 'screens/runners_management_screen.dart';
-import 'screens/timing_screen.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:xceleration/core/utils/logger.dart';
 import 'package:provider/provider.dart';
-import 'models/timing_data.dart';
-import 'screens/bib_number_screen.dart';
-import 'models/bib_data.dart';
-import 'screens/races_screen.dart';
-// import 'models/race.dart';
-// import 'package:audioplayers/audioplayers.dart';
-import 'utils/app_colors.dart';
+import 'core/theme/app_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
+import 'core/theme/typography.dart';
+import 'core/services/splash_screen.dart';
+import 'core/services/event_bus.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'core/services/auth_service.dart';
+import 'core/repositories/i_database_connection_provider.dart';
+import 'core/services/database_write_bus.dart';
+import 'core/services/sync_service.dart';
+import 'core/services/remote_api_client.dart';
+import 'core/services/supabase_remote_sync_client.dart';
+import 'core/services/connectivity_sync_service.dart';
+import 'core/services/i_sync_service.dart';
+import 'core/services/service_locator.dart';
 
-Process? _flaskProcess;
+/// EventBus provider wrapper for global event management
+class EventBusProvider extends ChangeNotifier {
+  final EventBus eventBus = EventBus.instance;
 
+  void fireEvent(String eventType, [dynamic data]) {
+    Logger.d('EventBusProvider: Firing event $eventType with data: $data');
+    eventBus.fire(eventType, data);
+  }
+}
+
+// Production app entry point
 void main() async {
-  WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  // Must be initialized before dotenv.load() — flutter_dotenv 6.x requires
+  // the binding to be ready before it can read from rootBundle.
+  final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
-  // Lock the orientation to portrait mode
+  await _initializeApp();
+}
+
+// Common initialization
+Future<void> _initializeApp() async {
+  await dotenv.load(fileName: '.env');
+
+  await SentryFlutter.init(
+    (options) async {
+      options.dsn = dotenv.env['SENTRY_DSN'] ?? '';
+      // Use 0.2 in production; override via SENTRY_TRACES_SAMPLE_RATE env var.
+      options.tracesSampleRate =
+          double.tryParse(dotenv.env['SENTRY_TRACES_SAMPLE_RATE'] ?? '') ??
+              0.2;
+      options.diagnosticLevel = SentryLevel.warning;
+      try {
+        final info = await PackageInfo.fromPlatform();
+        options.release =
+            '${info.packageName}@${info.version}+${info.buildNumber}';
+      } catch (_) {}
+    },
+    appRunner: _runApp,
+  );
+}
+
+Future<void> _runApp() async {
+  // Set preferred orientations
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
+
+  // Initialize the service locator (registers repos, write bus, etc.)
+  await ServiceLocator.initialize();
+
+  // Initialize Supabase eagerly so it is ready before any screen is reached.
+  final remoteApi = RemoteApiClient();
+  await remoteApi.init();
+  final authService = AuthService(remoteApi: remoteApi);
+
+  // Wire up concrete service instances once at startup
+  final syncService = SyncService(
+    db: ServiceLocator.get<IDatabaseConnectionProvider>(),
+    remote: remoteApi,
+    syncClient: SupabaseRemoteSyncClient(remote: remoteApi),
+    auth: authService,
+  );
+  final connectivitySyncService = ConnectivitySyncService(
+    sync: syncService,
+    auth: authService,
+    writeStream: ServiceLocator.get<DatabaseWriteBus>().writes,
+  );
+  connectivitySyncService.start();
+
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(
-          create: (context) => TimingData(),
-        ),
-        ChangeNotifierProvider(
-          create: (context) => BibRecordsProvider(),
-        ),
+        Provider<ISyncService>.value(value: syncService),
+        Provider<ConnectivitySyncService>.value(value: connectivitySyncService),
+        ChangeNotifierProvider(create: (context) => EventBusProvider()),
       ],
       child: const MyApp(),
     ),
   );
 }
 
-Future<void> startFlaskServer() async {
-  print('Starting Flask Server...');
-  _flaskProcess =  await Process.start('python', ['lib/server/mnist_image_classification.py']);
-}
-
-void stopFlaskServer() {
-  print('Stopping Flask Server');
-  _flaskProcess?.kill(); // Stop the Flask server
-}
-
-class MyApp extends StatefulWidget {
+class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
   @override
-  MyAppState createState() => MyAppState();
-}
-
-class MyAppState extends State<MyApp> {
-  @override
-  void dispose() {
-    stopFlaskServer();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
+    // Get app name from environment or use default
+    final appName = dotenv.env['APP_NAME'];
+
     return MaterialApp(
-      title: 'XCelerate',
-      theme: ThemeData(
-        primaryColor: AppColors.backgroundColor,
-        colorScheme: ColorScheme.fromSwatch(
-          primarySwatch: Colors.deepOrange,
-        ).copyWith(
-          secondary: AppColors.backgroundColor,
-          onPrimary: AppColors.lightColor,
-        ),
-        scaffoldBackgroundColor: AppColors.backgroundColor,
-        textSelectionTheme: TextSelectionThemeData(
-          cursorColor: AppColors.darkColor,
-          selectionColor: Colors.grey[300],
-          selectionHandleColor: AppColors.mediumColor,
-        ),
-        appBarTheme: AppBarTheme(
-          backgroundColor: AppColors.navBarColor,
-          foregroundColor: AppColors.navBarTextColor,
-          titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-        ),
-        tabBarTheme: TabBarTheme(
-          labelColor: AppColors.navBarTextColor,
-          unselectedLabelColor: AppColors.backgroundColor,
-          indicator: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(color: AppColors.navBarTextColor, width: 0),
-            ),
-          ),
-        ),
-        textTheme: TextTheme(
-          bodyMedium: TextStyle(color: AppColors.darkColor),
-          bodySmall: TextStyle(color: AppColors.mediumColor),
-        ),
-        buttonTheme: ButtonThemeData(
-          buttonColor: AppColors.navBarTextColor,
-          textTheme: ButtonTextTheme.primary,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8.0),
-          ),
-        ),
-        iconTheme: IconThemeData(color: AppColors.mediumColor),
-        elevatedButtonTheme: ElevatedButtonThemeData(
-          style: ElevatedButton.styleFrom(
-            textStyle: TextStyle(color: AppColors.darkColor),
-            foregroundColor: AppColors.darkColor, 
-          ),
-        ),
-      ),
-      home: const InitializationScreen(),
-    );
-  }
-}
-
-class InitializationScreen extends StatefulWidget {
-  const InitializationScreen({super.key});
-
-  @override
-  InitializationScreenState createState() => InitializationScreenState();
-}
-
-class InitializationScreenState extends State<InitializationScreen> with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _opacityAnimation;
-  late Animation<Color?> _backgroundAnimation;
-  bool _showText = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 3000),
-      vsync: this,
-    );
-
-    _scaleAnimation = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.0, end: 1.0)
-            .chain(CurveTween(curve: Curves.easeOut)),
-        weight: 33.0,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.0, end: 1.5)
-            .chain(CurveTween(curve: Curves.easeOut)),
-        weight: 67.0,
-      ),
-    ]).animate(_controller);
-
-    _opacityAnimation = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.0, end: 1.0),
-        weight: 80.0,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.0, end: 0.0),
-        weight: 20.0,
-      ),
-    ]).animate(_controller);
-
-    _backgroundAnimation = ColorTween(
-      begin: AppColors.primaryColor, // Deep Orange (matches splash screen)
-      end: AppColors.primaryColor.withOpacity(0.9),
-    ).animate(CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.0, 0.3, curve: Curves.easeInOut),
-    ));
-
-    // Start with a tiny delay to ensure smooth transition from splash screen
-    Future.delayed(const Duration(milliseconds: 100), () async {
-      FlutterNativeSplash.remove();
-      _initializeApp();
-    });
-  }
-
-  Future<void> _initializeApp() async {
-    try {
-      // Start the animation
-      _controller.forward();
-      
-      // After 1 second, show the text
-      // await Future.delayed(const Duration(milliseconds: 1000));
-      if (mounted) {
-        setState(() {
-          _showText = true;
-        });
-      }
-
-      // After animation completes, navigate to welcome screen
-      await Future.delayed(const Duration(milliseconds: 2000));
-      if (mounted) {
-        Navigator.of(context).pushReplacement(
-          PageRouteBuilder(
-            pageBuilder: (context, animation, secondaryAnimation) => FadeTransition(
-              opacity: animation,
-              child: const WelcomeScreen(),
-            ),
-            transitionDuration: const Duration(milliseconds: 2000),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        // Handle error case if needed
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return Scaffold(
-          backgroundColor: _backgroundAnimation.value,
-          body: Center(
-            child: Opacity(
-              opacity: _opacityAnimation.value,
-              child: Transform.scale(
-                scale: _scaleAnimation.value,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (_showText) ...[
-                      const SizedBox(height: 60),
-                    ],
-                    if (_showText) ...[
-                      const SizedBox(height: 20),
-                      Text(
-                        'XCelerate',
-                        style: TextStyle(
-                          fontSize: 40,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.backgroundColor,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+      title: appName ?? 'XCeleration',
+      theme: _buildTheme(),
+      home: const SplashScreen(),
+      showPerformanceOverlay: false,
     );
   }
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-}
-
-class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              AppColors.primaryColor,
-              AppColors.primaryColor.withOpacity(0.9),
-            ],
+  ThemeData _buildTheme() {
+    return ThemeData(
+      primaryColor: AppColors.backgroundColor,
+      colorScheme: ColorScheme.fromSwatch(
+        primarySwatch: Colors.deepOrange,
+      ).copyWith(
+        secondary: AppColors.backgroundColor,
+        onPrimary: AppColors.lightColor,
+      ),
+      scaffoldBackgroundColor: AppColors.backgroundColor,
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: AppColors.darkColor,
+        selectionColor: Colors.grey[300],
+        selectionHandleColor: AppColors.mediumColor,
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: AppColors.navBarColor,
+        foregroundColor: AppColors.navBarTextColor,
+        titleTextStyle:
+            const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: AppColors.navBarTextColor,
+        unselectedLabelColor: AppColors.backgroundColor,
+        indicator: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: AppColors.navBarTextColor, width: 0),
           ),
         ),
-        child: SafeArea(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const SizedBox(height: 20),
-              Text(
-                'Welcome to XCelerate',
-                style: TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 40, width: double.infinity),
-              
-              Text(
-                'Please select your role',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w300, color: AppColors.backgroundColor),
-                textAlign: TextAlign.center,
-              ),
-              SizedBox(height: 30),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (context) => const RacesScreen()),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.all(20.0),
-                    fixedSize: const Size(300, 75),
-                  ),
-                  child: Text('Coach', style: TextStyle(fontSize: 30, color: AppColors.selectedRoleTextColor)),
-                ),
-              ),
-              SizedBox(height: 15),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (context) => const TimingScreen()),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.all(20.0),
-                    fixedSize: const Size(300, 75),
-                  ),
-                  child: Text('Timer', style: TextStyle(fontSize: 30, color: AppColors.selectedRoleTextColor)),
-                ),
-              ),
-              SizedBox(height: 15),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      PageRouteBuilder(
-                        pageBuilder: (context, animation, secondaryAnimation) => BibNumberScreen(),
-                      ),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.all(20.0),
-                    fixedSize: const Size(300, 75),
-                  ),
-                  child: Text('Record Bib #s', style: TextStyle(fontSize: 30, color: AppColors.selectedRoleTextColor)),
-                ),
-              ),
-            ],
-          ),
+      ),
+      textTheme: TextTheme(
+        displayLarge: AppTypography.displayLarge,
+        titleLarge: AppTypography.titleSemibold,
+        bodyLarge: AppTypography.bodyRegular,
+        bodyMedium: AppTypography.bodyRegular,
+        labelLarge: AppTypography.bodySemibold,
+        bodySmall: TextStyle(color: AppColors.mediumColor),
+      ),
+      buttonTheme: ButtonThemeData(
+        buttonColor: AppColors.navBarTextColor,
+        textTheme: ButtonTextTheme.primary,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8.0),
+        ),
+      ),
+      iconTheme: IconThemeData(color: AppColors.mediumColor),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          textStyle: TextStyle(color: AppColors.darkColor),
+          foregroundColor: AppColors.darkColor,
         ),
       ),
     );
   }
 }
-
-// class HomeScreen extends StatelessWidget {
-//   const HomeScreen({super.key});
-
-//   @override
-//   Widget build(BuildContext context) {
-//     return DefaultTabController(
-//       length: 3, // Number of tabs
-//       child: Scaffold(
-//         appBar: PreferredSize(
-//           preferredSize: Size.fromHeight(80.0),
-//           child: AppBar(
-//             // title: const Text('Race Timing App'),
-//             bottom: const TabBar(
-//               tabs: [
-//                 Tab(icon: Icon(Icons.flag), text: 'Races'),
-//                 Tab(icon: Icon(Icons.timer), text: 'Time Race'),
-//                 Tab(icon: Icon(Icons.person), text: 'Team Runners'),
-//               ],
-//             ),
-//           ),
-//         ),
-//         body: const TabBarView(
-//           physics: NeverScrollableScrollPhysics(),
-//           children: [
-//             RacesScreen(),
-//             TimingScreen(),
-//             RunnersManagementScreen(raceId: 0, isTeam: true),
-//           ],
-//         ),
-//       ),
-//     );
-//   }
-// }
