@@ -1,24 +1,19 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:xceleration/core/services/device_connection_service.dart';
-import 'package:xceleration/core/services/nearby_connections.dart';
-import 'package:xceleration/core/utils/connection_utils.dart';
-import 'package:xceleration/core/utils/data_protocol.dart';
 import 'package:xceleration/core/components/connection_components.dart';
 import 'package:xceleration/core/utils/enums.dart';
-import 'package:xceleration/core/connection/controller/wireless_connection_controller.dart';
 import 'package:xceleration/core/components/dialog_utils.dart';
 import 'package:xceleration/core/result.dart';
 import 'package:xceleration/core/utils/race_share_decoder.dart';
-import 'package:xceleration/core/services/service_locator.dart';
 import 'package:xceleration/spectator/services/spectator_storage_service.dart';
-import 'package:xceleration/spectator/utils/race_payload_decoder.dart';
 import 'package:xceleration/shared/services/race_results_service.dart';
 import 'package:xceleration/core/utils/logger.dart';
 import 'package:xceleration/core/utils/sheet_utils.dart';
 import 'package:xceleration/coach/race_results/widgets/team_results_widget.dart';
 import 'package:xceleration/coach/race_results/widgets/individual_results_widget.dart';
 import 'package:xceleration/core/theme/app_colors.dart';
+import 'dart:convert';
+import 'dart:io';
 
 class ReceiveRaceScreen extends StatefulWidget {
   final bool fromSpectator;
@@ -82,13 +77,13 @@ class _ReceiveRaceScreenState extends State<ReceiveRaceScreen> {
   Future<void> _saveRaceToLocalStorage(
       String encodedPayload, RaceResultsData resultsData) async {
     try {
-      // Decode the payload off the UI thread to extract race metadata
-      final raceMap = await compute(decodeRaceMap, encodedPayload);
-
-      if (!mounted) return;
+      // Decode the payload to extract race metadata
+      final decoded = utf8.decode(gzip.decode(base64Decode(encodedPayload)));
+      final map = jsonDecode(decoded) as Map<String, dynamic>;
+      final raceMap = map['race'] as Map<String, dynamic>;
 
       // Save the race to local storage
-      await ServiceLocator.get<SpectatorStorageService>().saveRace(
+      await SpectatorStorageService.instance.saveRace(
         raceUuid: raceMap['uuid']?.toString(),
         raceName: raceMap['name']?.toString() ?? 'Race',
         raceDate: raceMap['race_date']?.toString(),
@@ -120,25 +115,12 @@ class _ReceiveRaceScreenState extends State<ReceiveRaceScreen> {
             Text(
               widget.fromSpectator
                   ? 'Searching for nearby spectators...\nThis will automatically connect and receive a race.'
-                  : 'Searching for a nearby Results Manager...\nThis will automatically connect and receive a race.',
+                  : 'Searching for nearby coaches...\nThis will automatically connect and receive a race.',
             ),
             const SizedBox(height: 16),
             WirelessConnectionWidget(
-              controller: () {
-                final svc = DeviceConnectionService(
-                  devices,
-                  'wirelessconn',
-                  getDeviceWireName(devices.currentDeviceName),
-                  devices.currentDeviceType,
-                  NearbyConnections(),
-                );
-                return WirelessConnectionController(
-                  deviceConnectionService: svc,
-                  protocol: Protocol(deviceConnectionService: svc),
-                  devices: devices,
-                  callback: _onComplete,
-                );
-              }(),
+              devices: devices,
+              callback: _onComplete,
             ),
           ],
         ),
@@ -173,25 +155,13 @@ class ReceiveRacePreviewSheet extends StatelessWidget {
         context: context,
         title: 'Share to Another Spectator',
         body: WirelessConnectionWidget(
-          controller: () {
-            final svc = DeviceConnectionService(
-              devices,
-              'wirelessconn',
-              getDeviceWireName(devices.currentDeviceName),
-              devices.currentDeviceType,
-              NearbyConnections(),
-            );
-            return WirelessConnectionController(
-              deviceConnectionService: svc,
-              protocol: Protocol(deviceConnectionService: svc),
-              devices: devices,
-              callback: () {
-                if (context.mounted) {
-                  Navigator.of(context).pop();
-                }
-              },
-            );
-          }(),
+          devices: devices,
+          callback: () {
+            // Share complete callback
+            if (context.mounted) {
+              Navigator.of(context).pop();
+            }
+          },
         ),
       );
     } catch (e) {

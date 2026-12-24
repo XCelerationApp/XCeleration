@@ -1,4 +1,5 @@
 import 'dart:async';
+// import 'dart:convert'; // Unused
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -10,18 +11,15 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import '../utils/logger.dart';
 import '../components/dialog_utils.dart';
-import 'connectivity_service.dart';
 
 /// Consolidated Google service that handles authentication, Drive, and Sheets operations
 /// This replaces the separate GoogleAuthService, GoogleDriveService, and GoogleSheetsService
 class GoogleService {
   static GoogleService? _instance;
-  static GoogleService get instance => _instance ??= GoogleService();
-
-  static const String _driveScope =
-      'https://www.googleapis.com/auth/drive.file';
+  static GoogleService get instance => _instance ??= GoogleService._();
 
   // Authentication
+  GoogleSignIn? _googleSignIn;
   GoogleSignInAccount? _currentUser;
   String? _accessToken;
   DateTime? _tokenExpiry;
@@ -33,23 +31,21 @@ class GoogleService {
   // Configuration
   static String get _webClientId =>
       dotenv.env['GOOGLE_WEB_OAUTH_CLIENT_ID'] ?? '';
-
-  // Dependencies
-  final ConnectivityService _connectivity;
+  // API key not currently used - OAuth flow handles authentication
 
   // State
   bool _initialized = false;
 
-  GoogleService({
-    ConnectivityService? connectivity,
-  }) : _connectivity = connectivity ?? const ConnectivityService();
+  GoogleService._();
 
   /// Initialize the Google service
   Future<void> initialize() async {
     if (_initialized) return;
 
-    await GoogleSignIn.instance.initialize(
+    _googleSignIn = GoogleSignIn(
+      scopes: ['https://www.googleapis.com/auth/drive.file'],
       serverClientId: _webClientId,
+      forceCodeForRefreshToken: true,
     );
 
     await _loadStoredAuth();
@@ -67,45 +63,20 @@ class GoogleService {
         return true;
       }
 
-      if (!await _connectivity.isOnline()) {
-        Logger.d('No internet connection — skipping Google sign-in');
-        return false;
-      }
+      // Try silent sign-in first
+      _currentUser = await _googleSignIn!.signInSilently();
 
-      // Try lightweight authentication first (no UI)
-      final lightweightFuture =
-          GoogleSignIn.instance.attemptLightweightAuthentication();
-      if (lightweightFuture != null) {
-        _currentUser = await lightweightFuture;
-      }
+      // If silent sign-in fails, try interactive sign-in
+      _currentUser ??= await _googleSignIn!.signIn();
 
-      // If that fails, try interactive sign-in
       if (_currentUser == null) {
-        try {
-          _currentUser = await GoogleSignIn.instance.authenticate(
-            scopeHint: [_driveScope],
-          );
-        } on GoogleSignInException catch (e) {
-          if (e.code == GoogleSignInExceptionCode.canceled) {
-            Logger.d('Sign-in cancelled by user');
-          } else {
-            Logger.e('Sign-in failed', error: e);
-          }
-          return false;
-        }
-      }
-
-      // Get access token via authorization client
-      try {
-        final authz = await _currentUser!.authorizationClient
-            .authorizeScopes([_driveScope]);
-        _accessToken = authz.accessToken;
-      } on GoogleSignInException catch (e) {
-        Logger.e('Failed to get access token', error: e);
-        _currentUser = null;
+        Logger.d('Sign-in cancelled by user');
         return false;
       }
 
+      // Get access token
+      final auth = await _currentUser!.authentication;
+      _accessToken = auth.accessToken;
       _tokenExpiry = DateTime.now().add(const Duration(minutes: 55));
 
       // Initialize API clients
@@ -124,7 +95,7 @@ class GoogleService {
 
   /// Sign out
   Future<void> signOut() async {
-    await GoogleSignIn.instance.signOut();
+    await _googleSignIn?.signOut();
     _currentUser = null;
     _accessToken = null;
     _tokenExpiry = null;
@@ -157,15 +128,6 @@ class GoogleService {
 
   /// Pick a file from Google Drive
   Future<File?> pickDriveFile(BuildContext context) async {
-    if (!await _connectivity.isOnline()) {
-      if (context.mounted) {
-        DialogUtils.showErrorDialog(context,
-            message:
-                'No internet connection. Please check your connection and try again.');
-      }
-      return null;
-    }
-
     if (!await signIn()) {
       if (context.mounted) {
         DialogUtils.showErrorDialog(context,
@@ -183,9 +145,6 @@ class GoogleService {
   /// Get file metadata
   Future<drive.File?> getFileInfo(String fileId) async {
     if (_driveApi == null) return null;
-    if (!await _connectivity.isOnline()) {
-      return null;
-    }
 
     try {
       return await _driveApi!.files.get(fileId) as drive.File;
@@ -198,9 +157,6 @@ class GoogleService {
   /// Download a file from Drive
   Future<File?> downloadFile(String fileId, String fileName) async {
     if (!isSignedIn) return null;
-    if (!await _connectivity.isOnline()) {
-      return null;
-    }
 
     try {
       final response = await http.get(
@@ -233,15 +189,6 @@ class GoogleService {
     required String title,
     required List<List<dynamic>> data,
   }) async {
-    if (!await _connectivity.isOnline()) {
-      if (context.mounted) {
-        DialogUtils.showErrorDialog(context,
-            message:
-                'No internet connection. Please check your connection and try again.');
-      }
-      return null;
-    }
-
     if (!await signIn()) {
       if (context.mounted) {
         DialogUtils.showErrorDialog(context,
@@ -305,9 +252,6 @@ class GoogleService {
   Future<File?> downloadSheetAsCsv(
       String spreadsheetId, String fileName) async {
     if (!isSignedIn) return null;
-    if (!await _connectivity.isOnline()) {
-      return null;
-    }
 
     try {
       final response = await http.get(

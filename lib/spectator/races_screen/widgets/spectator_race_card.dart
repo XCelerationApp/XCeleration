@@ -5,7 +5,7 @@ import 'package:xceleration/core/theme/typography.dart';
 import 'package:xceleration/core/utils/color_utils.dart';
 import 'package:intl/intl.dart';
 
-class SpectatorRaceCard extends StatefulWidget {
+class SpectatorRaceCard extends StatelessWidget {
   final Map<String, dynamic> race;
   final VoidCallback onTap;
   final VoidCallback onShare;
@@ -20,57 +20,31 @@ class SpectatorRaceCard extends StatefulWidget {
   });
 
   @override
-  State<SpectatorRaceCard> createState() => _SpectatorRaceCardState();
-}
+  Widget build(BuildContext context) {
+    final raceName = race['race_name'] as String? ?? 'Unnamed Race';
+    final raceDate = race['race_date'] as String?;
+    final location = race['location'] as String?;
+    final distance = race['distance'] as double?;
+    final distanceUnit = race['distance_unit'] as String?;
 
-class _SpectatorRaceCardState extends State<SpectatorRaceCard> {
-  static final _dateFormat = DateFormat('MMM d, y');
-
-  DateTime? _parsedDate;
-
-  @override
-  void initState() {
-    super.initState();
-    _parseDate();
-  }
-
-  @override
-  void didUpdateWidget(SpectatorRaceCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.race['race_date'] != widget.race['race_date']) {
-      _parseDate();
-    }
-  }
-
-  void _parseDate() {
-    final raceDate = widget.race['race_date'] as String?;
+    DateTime? parsedDate;
     if (raceDate != null) {
       try {
-        _parsedDate = DateTime.parse(raceDate);
+        parsedDate = DateTime.parse(raceDate);
       } catch (_) {
-        _parsedDate = null;
+        // Invalid date format
       }
-    } else {
-      _parsedDate = null;
     }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final raceName = widget.race['race_name'] as String? ?? 'Unnamed Race';
-    final location = widget.race['location'] as String?;
-    final distance = widget.race['distance'] as double?;
-    final distanceUnit = widget.race['distance_unit'] as String?;
 
     return Slidable(
-      key: Key(widget.race['id']?.toString() ?? 'unknown'),
+      key: Key(race['id']?.toString() ?? 'unknown'),
       endActionPane: ActionPane(
         extentRatio: 0.5,
         motion: const DrawerMotion(),
         dragDismissible: false,
         children: [
           CustomSlidableAction(
-            onPressed: (_) => widget.onShare(),
+            onPressed: (_) => onShare(),
             backgroundColor: AppColors.primaryColor,
             foregroundColor: Colors.white,
             padding: EdgeInsets.zero,
@@ -92,7 +66,7 @@ class _SpectatorRaceCardState extends State<SpectatorRaceCard> {
             ),
           ),
           CustomSlidableAction(
-            onPressed: (_) => widget.onDelete(),
+            onPressed: (_) => onDelete(),
             backgroundColor: Colors.red,
             foregroundColor: Colors.white,
             padding: EdgeInsets.zero,
@@ -131,7 +105,7 @@ class _SpectatorRaceCardState extends State<SpectatorRaceCard> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: InkWell(
-            onTap: widget.onTap,
+            onTap: onTap,
             child: Padding(
               padding: const EdgeInsets.only(
                   left: 24.0, right: 24.0, top: 16.0, bottom: 16.0),
@@ -174,7 +148,7 @@ class _SpectatorRaceCardState extends State<SpectatorRaceCard> {
                   ],
 
                   // Only show date if not null
-                  if (_parsedDate != null) ...[
+                  if (parsedDate != null) ...[
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -185,7 +159,7 @@ class _SpectatorRaceCardState extends State<SpectatorRaceCard> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          _dateFormat.format(_parsedDate!),
+                          DateFormat('MMM d, y').format(parsedDate),
                           style: AppTypography.bodyRegular
                               .copyWith(color: Colors.black54),
                         ),

@@ -2,12 +2,9 @@ import 'package:flutter/material.dart';
 import '../../../shared/models/database/race.dart';
 import '../controller/race_screen_controller.dart';
 import '../../../core/components/button_components.dart';
-import '../../../core/theme/app_border_radius.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_spacing.dart';
 
 class UnsavedChangesBar extends StatelessWidget {
-  final RaceScreenController controller;
+  final RaceController controller;
 
   const UnsavedChangesBar({
     super.key,
@@ -16,73 +13,61 @@ class UnsavedChangesBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // controller.flowState and controller.form are synchronous — no FutureBuilder needed.
-    // The parent Consumer<RaceScreenController> already rebuilds this widget on every notifyListeners().
-    final flowState = controller.flowState;
-    final bool isSetupFlow = flowState == Race.FLOW_SETUP ||
-        flowState == Race.FLOW_SETUP_COMPLETED;
+    return FutureBuilder<Race>(
+      future: controller.masterRace.race,
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) {
+          return const SizedBox.shrink();
+        }
 
-    if (!isSetupFlow) return const SizedBox.shrink();
+        final race = snapshot.data!;
+        // Only show during setup flow
+        final bool isSetupFlow = race.flowState == Race.FLOW_SETUP ||
+            race.flowState == Race.FLOW_SETUP_COMPLETED;
 
-    // Adding teams is a row in the race details now, beside the other
-    // things setup needs, rather than a button floating over them.
-    // Details being filled in for the first time save when the field is
-    // left, so there is nothing to save or revert by hand.
-    final bool showSaveRow =
-        controller.form.hasUnsavedChanges && !controller.form.onlyFillsBlanks;
+        if (!controller.form.hasUnsavedChanges || !isSetupFlow) {
+          return const SizedBox.shrink();
+        }
 
-    if (!showSaveRow) return const SizedBox.shrink();
-
-    return Container(
-      color: AppColors.backgroundColor,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (showSaveRow)
-            const Divider(height: 1, thickness: 1, color: AppColors.lightColor),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.lg),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (showSaveRow)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SecondaryButton(
-                          text: 'Revert Changes',
-                          onPressed: controller.form.revertAll,
-                          size: ButtonSize.fullWidth,
-                          borderRadius: AppBorderRadius.md,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(
-                            vertical: AppSpacing.sm,
-                            horizontal: AppSpacing.sm,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: PrimaryButton(
-                          text: 'Save Changes',
-                          onPressed: () => controller.saveAllChanges(context),
-                          size: ButtonSize.fullWidth,
-                          borderRadius: AppBorderRadius.md,
-                          elevation: 2,
-                          padding: const EdgeInsets.symmetric(
-                            vertical: AppSpacing.sm,
-                            horizontal: AppSpacing.sm,
-                          ),
-                        ),
-                      ),
-                    ],
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8.0),
+          child: Row(
+            children: [
+              Expanded(
+                child: SecondaryButton(
+                  text: 'Revert Changes',
+                  onPressed: controller.form.revertAll,
+                  size: ButtonSize.fullWidth,
+                  borderRadius: 10,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 8,
+                    horizontal: 8,
                   ),
-              ],
-            ),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: PrimaryButton(
+                  text: 'Save Changes',
+                  onPressed: () => controller.saveAllChanges(context),
+                  size: ButtonSize.fullWidth,
+                  borderRadius: 10,
+                  elevation: 2,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 8,
+                    horizontal: 8,
+                  ),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

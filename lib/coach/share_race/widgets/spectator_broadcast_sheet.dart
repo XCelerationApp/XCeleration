@@ -1,10 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:xceleration/core/services/device_connection_service.dart';
 import 'package:xceleration/core/components/device_connection_widget.dart';
-import 'package:xceleration/core/theme/app_border_radius.dart';
 import 'package:xceleration/core/theme/app_colors.dart';
-import 'package:xceleration/core/theme/app_spacing.dart';
-import 'package:xceleration/core/theme/typography.dart';
 import 'package:xceleration/core/utils/enums.dart';
 
 class SpectatorBroadcastSheet extends StatefulWidget {
@@ -19,32 +17,38 @@ class SpectatorBroadcastSheet extends StatefulWidget {
 
 class _SpectatorBroadcastSheetState extends State<SpectatorBroadcastSheet> {
   final Set<ConnectedDevice> _finished = {};
-  final _finishedCount = ValueNotifier<int>(0);
-  final Map<ConnectedDevice, VoidCallback> _listeners = {};
+  Timer? _timeoutTimer;
 
   @override
   void initState() {
     super.initState();
+    // Listen for device status changes to compute sent count
     for (final d in widget.devices.otherDevices) {
-      void listener() => _onDeviceChanged(d);
-      _listeners[d] = listener;
-      d.addListener(listener);
+      d.addListener(_onDeviceChanged);
     }
+    // Auto-timeout after 2 minutes
+    _timeoutTimer = Timer(const Duration(minutes: 2), () {
+      if (mounted) Navigator.of(context).maybePop();
+    });
   }
 
-  void _onDeviceChanged(ConnectedDevice device) {
+  void _onDeviceChanged() {
     if (!mounted) return;
-    if (device.status == ConnectionStatus.finished && _finished.add(device)) {
-      _finishedCount.value = _finished.length;
-    }
+    setState(() {
+      for (final d in widget.devices.otherDevices) {
+        if (d.status == ConnectionStatus.finished) {
+          _finished.add(d);
+        }
+      }
+    });
   }
 
   @override
   void dispose() {
-    for (final entry in _listeners.entries) {
-      entry.key.removeListener(entry.value);
+    for (final d in widget.devices.otherDevices) {
+      d.removeListener(_onDeviceChanged);
     }
-    _finishedCount.dispose();
+    _timeoutTimer?.cancel();
     super.dispose();
   }
 
@@ -55,22 +59,19 @@ class _SpectatorBroadcastSheetState extends State<SpectatorBroadcastSheet> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
-            color: AppColors.backgroundColor,
-            borderRadius: BorderRadius.circular(AppBorderRadius.md),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: AppColors.lightColor, width: 1),
           ),
           child: Row(
             children: [
               Expanded(
-                child: ValueListenableBuilder<int>(
-                  valueListenable: _finishedCount,
-                  builder: (context, count, _) => Text(
-                    'Sent to $count device${count == 1 ? '' : 's'}',
-                    style: AppTypography.bodySemibold,
-                  ),
+                child: Text(
+                  'Sent to ${_finished.length} device${_finished.length == 1 ? '' : 's'}',
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w600),
                 ),
               ),
               TextButton.icon(
@@ -81,9 +82,9 @@ class _SpectatorBroadcastSheetState extends State<SpectatorBroadcastSheet> {
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: 12),
         // Underlying wireless connection UI modeled after coach↔assistant
-        DeviceConnectionWidget(devices: widget.devices),
+        deviceConnectionWidget(context, widget.devices),
       ],
     );
   }

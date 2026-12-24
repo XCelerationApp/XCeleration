@@ -1,18 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/components/dialog_utils.dart';
-import 'package:xceleration/core/app_error.dart';
 import 'dart:async';
 import '../utils/logger.dart';
-import '../theme/app_animations.dart';
-import '../theme/app_border_radius.dart';
-import '../theme/app_colors.dart';
-import '../theme/typography.dart';
-import '../theme/app_opacity.dart';
-import '../theme/app_spacing.dart';
 import './textfield_utils.dart' as textfield_utils;
 import '../components/button_components.dart';
-import '../components/runner_form_validator.dart';
-import 'grade_selector.dart';
 import '../../shared/models/database/team.dart';
 import '../../shared/models/database/race_runner.dart';
 import '../../shared/models/database/runner.dart';
@@ -49,11 +39,6 @@ class RunnerInputForm extends StatefulWidget {
   /// Lookup function to find an existing runner by bib
   final Future<Runner?> Function(String bib) getRunnerByBib;
 
-  /// Takes the runner out of this race, for a Remove button under Save when
-  /// editing. Swiping the row was the only way before, with nothing to
-  /// say so.
-  final Future<void> Function()? onRemove;
-
   const RunnerInputForm({
     super.key,
     required this.raceId,
@@ -66,7 +51,6 @@ class RunnerInputForm extends StatefulWidget {
     this.useSheetLayout = true,
     this.showBibField = true,
     this.bibController,
-    this.onRemove,
   });
 
   @override
@@ -190,20 +174,43 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
   }
 
   void validateName(String value) {
-    setState(() {
-      nameError = RunnerFormValidator.validateName(value);
-    });
+    if (value.isEmpty) {
+      setState(() {
+        nameError = 'Please enter a name';
+      });
+    } else {
+      setState(() {
+        nameError = null;
+      });
+    }
   }
 
   void validateGrade(String value) {
     _gradeDebounce?.cancel();
     final current = value;
-    _gradeDebounce = Timer(AppAnimations.debounce, () {
+    _gradeDebounce = Timer(const Duration(milliseconds: 500), () {
       // If input changed while waiting, skip
       if (gradeController.text != current) return;
-      setState(() {
-        gradeError = RunnerFormValidator.validateGrade(current);
-      });
+      if (current.isEmpty) {
+        setState(() {
+          gradeError = 'Please enter a grade';
+        });
+      } else if (int.tryParse(current) == null) {
+        setState(() {
+          gradeError = 'Please enter a valid grade number';
+        });
+      } else {
+        final grade = int.parse(current);
+        if (grade < 9 || grade > 12) {
+          setState(() {
+            gradeError = 'Grade must be between 9 and 12';
+          });
+        } else {
+          setState(() {
+            gradeError = null;
+          });
+        }
+      }
     });
   }
 
@@ -245,11 +252,20 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
   }
 
   void validateBib(String value) {
-    // Synchronous format validation
-    final formatError = RunnerFormValidator.validateBibFormat(value);
-    if (formatError != null) {
+    // Synchronous validation
+    if (value.isEmpty) {
       setState(() {
-        bibError = formatError;
+        bibError = 'Please enter a bib number';
+        bibWarning = null;
+      });
+    } else if (int.tryParse(value) == null) {
+      setState(() {
+        bibError = 'Please enter a valid bib number';
+        bibWarning = null;
+      });
+    } else if (int.parse(value) <= 0) {
+      setState(() {
+        bibError = 'Please enter a bib number greater than 0';
         bibWarning = null;
       });
     } else {
@@ -261,7 +277,7 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
       // Debounced uniqueness check against DB
       _bibDebounce?.cancel();
       final trimmed = value.trim();
-      _bibDebounce = Timer(AppAnimations.debounce, () async {
+      _bibDebounce = Timer(const Duration(milliseconds: 500), () async {
         // If the input changed during await, don't overwrite
         if (bibController.text.trim() != trimmed) return;
         final existingRunner = await widget.getRunnerByBib(trimmed);
@@ -281,7 +297,8 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
                   (widget.initialRaceRunner?.runner.runnerId ?? -1)) {
             setState(() {
               bibError = null;
-              bibWarning = _replaceWarning(trimmed, existingRunner);
+              bibWarning =
+                  'Warning: A runner with this bib already exists, you will overwrite the existing runner if you save';
             });
           } else {
             setState(() {
@@ -292,15 +309,6 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
         }
       });
     }
-  }
-
-  /// Saving a bib another runner holds replaces that runner with this one,
-  /// so the coach is told whose it is before they do.
-  static String _replaceWarning(String bib, Runner existing) {
-    final name = existing.name?.trim().isNotEmpty == true
-        ? existing.name!.trim()
-        : 'another runner';
-    return 'Bib $bib is $name\'s. Saving replaces $name with this runner.';
   }
 
   Future<bool> _checkBibUnique(String bib) async {
@@ -361,15 +369,6 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
       await widget.onSubmit(runner);
     } catch (e) {
       Logger.e('Error in runner input form: $e');
-      // Tell the user instead of failing silently.
-      if (mounted) {
-        DialogUtils.showErrorDialog(
-          context,
-          message: e is DataInUseException
-              ? e.message
-              : 'Could not save the runner. Please try again.',
-        );
-      }
     } finally {
       if (mounted) {
         setState(() {
@@ -388,10 +387,17 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
 
     // Name
     final name = nameController.text.trim();
-    nextNameError = RunnerFormValidator.validateName(name);
+    if (name.isEmpty) {
+      nextNameError = 'Please enter a name';
+    }
 
     // Grade
-    nextGradeError = RunnerFormValidator.validateGrade(gradeController.text.trim());
+    final int? gradeNum = int.tryParse(gradeController.text.trim());
+    if (gradeNum == null) {
+      nextGradeError = 'Please enter a grade';
+    } else if (gradeNum < 9 || gradeNum > 12) {
+      nextGradeError = 'Grade must be between 9 and 12';
+    }
 
     // Team (Creation requires runnerTeam; Editing requires a selection present)
     if (!_isEditing) {
@@ -404,8 +410,13 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
 
     // Bib
     final bib = bibController.text.trim();
-    nextBibError = RunnerFormValidator.validateBibFormat(bib);
-    if (nextBibError == null) {
+    if (bib.isEmpty) {
+      nextBibError = 'Please enter a bib number';
+    } else if (int.tryParse(bib) == null) {
+      nextBibError = 'Please enter a valid bib number';
+    } else if ((int.tryParse(bib) ?? 0) <= 0) {
+      nextBibError = 'Please enter a bib number greater than 0';
+    } else {
       if (!_isEditing) {
         final isUnique = await _checkBibUnique(bib);
         if (!isUnique) {
@@ -419,7 +430,8 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
               existingRunner.runnerId !=
                   (widget.initialRaceRunner?.runner.runnerId ?? -1)) {
             // Show warning; allow submit (conflict resolved later)
-            nextBibWarning = _replaceWarning(bib, existingRunner);
+            nextBibWarning =
+                'Warning: A runner with this bib already exists. You will overwrite the existing runner if you save.';
           }
         }
       }
@@ -471,6 +483,7 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
               Team(name: value, abbreviation: Team.generateAbbreviation(value));
           _handleTeamChange(tempTeam);
         },
+        setSheetState: setState,
       );
     } else {
       // Show dropdown
@@ -491,27 +504,18 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
           child: Container(
             decoration: BoxDecoration(
               color: teamError != null
-                  ? Colors.red.withValues(alpha: AppOpacity.faint)
-                  : Colors.grey.withValues(alpha: AppOpacity.faint),
+                  ? Colors.red.withAlpha((0.05 * 255).round())
+                  : Colors.grey.withAlpha((0.05 * 255).round()),
               border: Border.all(
                   color: teamError != null
-                      ? Colors.red.withValues(alpha: AppOpacity.solid)
-                      : Colors.grey.withValues(alpha: AppOpacity.solid)),
-              borderRadius: BorderRadius.circular(AppBorderRadius.md),
+                      ? Colors.red.withAlpha((0.5 * 255).round())
+                      : Colors.grey.withAlpha((0.5 * 255).round())),
+              borderRadius: BorderRadius.circular(12.0),
             ),
             child: DropdownButtonHideUnderline(
               child: ButtonTheme(
                 alignedDropdown: true,
-                // Rounded and white, like the app's other menus.
                 child: DropdownButton<Team?>(
-                    dropdownColor: Colors.white,
-                    borderRadius: BorderRadius.circular(AppBorderRadius.lg),
-                    elevation: 4,
-                    menuMaxHeight: 360,
-                    icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                        color: AppColors.mediumColor),
-                    style: AppTypography.bodyRegular
-                        .copyWith(color: AppColors.darkColor),
                     value: _selectedTeam != null &&
                             _currentTeamOptions.contains(_selectedTeam)
                         ? _selectedTeam
@@ -535,8 +539,7 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
         ),
         if (teamError != null)
           Padding(
-            padding: const EdgeInsets.only(
-                top: AppSpacing.xs, left: AppSpacing.md),
+            padding: const EdgeInsets.only(top: 4, left: 12),
             child: Text(
               teamError!,
               style: const TextStyle(
@@ -556,17 +559,18 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
         inputWidget: inputWidget,
       );
     } else {
-      // Labels above, as in Add Runner.
       return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: AppTypography.captionBold.copyWith(
-              color: AppColors.mediumColor,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: Colors.black87,
             ),
           ),
-          const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: 8),
           inputWidget,
         ],
       );
@@ -575,96 +579,67 @@ class _RunnerInputFormState extends State<RunnerInputForm> {
 
   @override
   Widget build(BuildContext context) {
-    // Name, bib, grade: the same fields in the same order as Add Runner,
-    // with the grade as the same four buttons.
     return SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: 16),
           buildInputField(
             'Name',
             textfield_utils.buildTextField(
               context: context,
               controller: nameController,
-              hint: "Runner's full name",
+              hint: 'John Doe',
               error: nameError,
               onChanged: validateName,
+              setSheetState: setState,
             ),
           ),
+          const SizedBox(height: 16),
+          buildInputField(
+            'Grade',
+            textfield_utils.buildTextField(
+              context: context,
+              controller: gradeController,
+              hint: '9',
+              keyboardType: TextInputType.number,
+              error: gradeError,
+              onChanged: validateGrade,
+              setSheetState: setState,
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (_isEditing)
+            buildInputField(
+              'Team',
+              _buildTeamField(),
+            ),
           if (widget.showBibField) ...[
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: 16),
             buildInputField(
               'Bib #',
               textfield_utils.buildTextField(
                 context: context,
                 controller: bibController,
-                hint: 'e.g. 104',
-                keyboardType: TextInputType.number,
+                hint: '1234',
                 error: bibError,
                 warning: bibWarning,
                 onChanged: validateBib,
+                setSheetState: setState,
               ),
             ),
           ],
-          const SizedBox(height: AppSpacing.md),
-          buildInputField(
-            'Grade',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                GradeSelector(
-                  selected: int.tryParse(gradeController.text),
-                  onSelected: (grade) => setState(() {
-                    gradeController.text = '$grade';
-                    gradeError = null;
-                  }),
-                ),
-                if (gradeError != null)
-                  Padding(
-                    padding: const EdgeInsets.only(
-                        top: AppSpacing.xs, left: AppSpacing.md),
-                    child: Text(
-                      gradeError!,
-                      style: AppTypography.caption
-                          .copyWith(color: AppColors.redColor),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (_isEditing) ...[
-            const SizedBox(height: AppSpacing.md),
-            buildInputField(
-              'Team',
-              _buildTeamField(),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: 24),
           FullWidthButton(
             text: widget.submitButtonText,
             fontSize: 16,
             fontWeight: FontWeight.w600,
-            borderRadius: AppBorderRadius.sm,
+            borderRadius: 8,
             isEnabled: !_isSubmitting &&
                 !hasErrors() &&
                 (!_isEditing || _hasChanges()),
             onPressed: !_isSubmitting ? handleSubmit : null,
           ),
-          if (_isEditing && widget.onRemove != null) ...[
-            const SizedBox(height: AppSpacing.sm),
-            TextButton.icon(
-              key: const ValueKey('remove_runner_from_race'),
-              onPressed: _isSubmitting ? null : widget.onRemove,
-              icon: const Icon(Icons.person_remove_outlined, size: 18),
-              label: const Text('Remove from Race'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.redColor,
-                textStyle: AppTypography.bodySemibold,
-              ),
-            ),
-          ],
         ],
       ),
     );

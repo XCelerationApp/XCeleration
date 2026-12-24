@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
 import 'runner.dart';
 import 'team.dart';
-import 'package:xceleration/core/utils/sync_timestamp.dart';
 
 /// Represents a race result with runner and timing information
 class RaceResult {
   final int? resultId;
   final String? uuid;
   final int? raceId;
-  final String? raceUuid;
   final Runner? runner;
   final Team? team;
   int? place;
@@ -22,7 +20,6 @@ class RaceResult {
     this.resultId,
     this.uuid,
     this.raceId,
-    this.raceUuid,
     this.runner,
     this.team,
     this.place,
@@ -66,7 +63,6 @@ class RaceResult {
       resultId: map['result_id'],
       uuid: map['uuid'],
       raceId: map['race_id'],
-      raceUuid: map['race_uuid'] as String?,
       runner: runner,
       team: team,
       place: map['place'],
@@ -109,14 +105,12 @@ class RaceResult {
   Map<String, dynamic> toMap() {
     final Map<String, dynamic> map = {
       'race_id': raceId,
-      'race_uuid': raceUuid,
       'runner_id': runner?.runnerId,
-      'runner_uuid': runner?.uuid,
-      'team_id': team?.teamId,
+      'team_id': team?.teamId, // Added missing team_id
       'place': place,
       'finish_time': finishTime?.inMilliseconds,
       'created_at': createdAt?.toIso8601String(),
-      'updated_at': SyncTimestamp.now(),
+      'updated_at': DateTime.now().toIso8601String(),
       'deleted_at': deletedAt?.toIso8601String(),
       'is_dirty': isDirty,
     };
@@ -140,7 +134,6 @@ class RaceResult {
     int? resultId,
     String? uuid,
     int? raceId,
-    String? raceUuid,
     Runner? runner,
     Team? team,
     int? place,
@@ -154,7 +147,6 @@ class RaceResult {
       resultId: resultId ?? this.resultId,
       uuid: uuid ?? this.uuid,
       raceId: raceId ?? this.raceId,
-      raceUuid: raceUuid ?? this.raceUuid,
       runner: runner ?? this.runner,
       team: team ?? this.team,
       place: place ?? this.place,
@@ -171,7 +163,6 @@ class RaceResult {
       resultId: result.resultId,
       uuid: result.uuid,
       raceId: result.raceId,
-      raceUuid: result.raceUuid,
       runner: result.runner,
       team: result.team,
       place: result.place,

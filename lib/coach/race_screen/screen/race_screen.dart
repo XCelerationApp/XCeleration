@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_animations.dart';
 import 'package:xceleration/core/utils/enums.dart' hide EventTypes;
 import 'package:xceleration/shared/models/database/master_race.dart';
 import '../controller/race_screen_controller.dart';
@@ -34,7 +33,7 @@ class RaceScreen extends StatefulWidget {
 
 class RaceScreenState extends State<RaceScreen> with TickerProviderStateMixin {
   StreamSubscription? _flowStateSubscription;
-  RaceScreenController? _controller; // Store a reference to the controller
+  RaceController? _controller; // Store a reference to the controller
 
   @override
   void initState() {
@@ -48,7 +47,7 @@ class RaceScreenState extends State<RaceScreen> with TickerProviderStateMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Safely store a reference to the controller
-    _controller = Provider.of<RaceScreenController>(context, listen: false);
+    _controller = Provider.of<RaceController>(context, listen: false);
   }
 
   @override
@@ -63,15 +62,16 @@ class RaceScreenState extends State<RaceScreen> with TickerProviderStateMixin {
 
   Future<void> _initializeRaceScreen() async {
     try {
-      final controller = Provider.of<RaceScreenController>(context, listen: false);
+      final controller = Provider.of<RaceController>(context, listen: false);
       controller.tabController = TabController(length: 2, vsync: this);
       // Navigate to results page if specified
       if (widget.page == RaceScreenPage.results) {
         controller.tabController.animateTo(1);
       }
-      // No setState listener needed — RaceScreenState.build does not consume
-      // tabController.index. TabBar and TabBarView handle their own rebuilds
-      // via the TabController internally.
+      // Add listener to update UI when tab changes
+      controller.tabController.addListener(() {
+        setState(() {}); // Refresh UI when tab changes
+      });
       // Controller starts loading automatically when created
       // Subscribe to flow state changes to refresh UI when needed
       _flowStateSubscription =
@@ -90,23 +90,17 @@ class RaceScreenState extends State<RaceScreen> with TickerProviderStateMixin {
 
   // Refresh race data when flow state changes
   Future<void> _refreshRaceData() async {
-    final controller = Provider.of<RaceScreenController>(context, listen: false);
+    final controller = Provider.of<RaceController>(context, listen: false);
     // Controller handles its own refresh state
     await controller.refreshRaceData(context);
   }
 
   @override
   Widget build(BuildContext context) {
-    // Outer Selector: only rebuilds when loading or error state changes.
-    // This is the rarest state transition (initial load, retry).
-    return Selector<RaceScreenController, ({bool isLoading, bool hasError, String error})>(
-      selector: (_, c) => (
-        isLoading: c.isLoading,
-        hasError: c.hasError,
-        error: c.hasError ? c.error : '',
-      ),
-      builder: (context, state, _) {
-        if (state.isLoading) {
+    return Consumer<RaceController>(
+      builder: (context, controller, _) {
+        // Handle loading state
+        if (controller.isLoading) {
           return const Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -119,145 +113,128 @@ class RaceScreenState extends State<RaceScreen> with TickerProviderStateMixin {
           );
         }
 
-        if (state.hasError) {
+        // Handle error state
+        if (controller.hasError) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.error_outline, size: 48, color: Colors.red),
-                const SizedBox(height: 16),
-                const Text('Error loading race data'),
-                const SizedBox(height: 8),
+                Icon(Icons.error_outline, size: 48, color: Colors.red),
+                SizedBox(height: 16),
+                Text('Error loading race data'),
+                SizedBox(height: 8),
                 Text(
-                  state.error,
-                  style: const TextStyle(color: Colors.grey),
+                  controller.error,
+                  style: TextStyle(color: Colors.grey),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: 16),
                 ElevatedButton(
-                  onPressed: () => context
-                      .read<RaceScreenController>()
-                      .loadAllData(context),
-                  child: const Text('Retry'),
+                  onPressed: () => controller.loadAllData(context),
+                  child: Text('Retry'),
                 ),
               ],
             ),
           );
         }
 
-        return _RaceScreenContent(
-          masterRace: widget.masterRace,
-          controller: context.read<RaceScreenController>(),
-        );
-      },
-    );
-  }
-}
+        // Data available in controller - widgets access directly
+        final flowState = controller.flowState;
 
-/// Stateless body rendered once loading is complete.
-///
-/// Uses targeted [Selector]s so that different sub-trees only rebuild when
-/// the state they actually depend on changes:
-/// - Layout structure rebuilds on [flowState] or [showingRunnersManagement]
-/// - [UnsavedChangesBar] rebuilds on its own slice of form + runner state
-class _RaceScreenContent extends StatelessWidget {
-  final MasterRace masterRace;
-  final RaceScreenController controller;
-  const _RaceScreenContent({required this.masterRace, required this.controller});
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        // Inner Selector: controls layout structure.
-        // Rebuilds only when flowState or navigation state changes —
-        // not on keystrokes or form-only updates.
-        Selector<RaceScreenController,
-            ({String flowState, bool showingRunners})>(
-          selector: (_, c) => (
-            flowState: c.flowState,
-            showingRunners: c.showingRunnersManagement,
-          ),
-          builder: (context, state, _) {
-            return Column(
+        return Stack(
+          children: [
+            Column(
               mainAxisSize: MainAxisSize.max,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (state.flowState != Race.FLOW_FINISHED) ...[
-                  // Folded away on the runners page, which has its own bar
-                  // back to the race, so the list gets the room.
-                  AnimatedSize(
-                    duration: AppAnimations.standard,
-                    curve: AppAnimations.spring,
-                    alignment: Alignment.topCenter,
-                    child: state.showingRunners
-                        ? const SizedBox(width: double.infinity)
-                        : RaceHeader(controller: controller),
+                if (flowState != Race.FLOW_FINISHED) ...[
+                  // Sticky header
+                  RaceHeader(
+                    controller: controller,
                   ),
+                  // Scrollable content
                   Expanded(
                     child: SlidingPageView(
-                      showSecondPage: state.showingRunners,
+                      showSecondPage: controller.showingRunnersManagement,
+                      secondPageTitle: 'Runners',
                       onBackToFirst: () {
+                        // Handle async navigation in a fire-and-forget manner
                         controller
                             .navigateToRaceDetails(context)
                             .catchError((error) {
+                          // Log error but don't block UI
                           debugPrint(
                               'Error navigating to race details: $error');
                         });
                       },
                       firstPage: SingleChildScrollView(
-                        child: RaceDetailsTab(controller: controller),
+                        child: RaceDetailsTab(
+                          controller: controller,
+                        ),
                       ),
                       secondPage: Builder(
                         builder: (context) {
-                          if (state.showingRunners) {
+                          // Only build TeamsAndRunnersManagementWidget when it's actually shown
+                          // This prevents it from creating listeners and causing infinite refresh loops
+                          if (controller.showingRunnersManagement) {
                             return TeamsAndRunnersManagementWidget(
-                              masterRace: masterRace,
-                              showHeader: true,
-                              backLabel: controller.race.raceName,
-                              onBack: () => controller
-                                  .navigateToRaceDetails(context)
-                                  .catchError((e) => debugPrint('$e')),
+                              masterRace: widget.masterRace,
+                              showHeader: false,
                               isViewMode: !controller.canEdit,
                             );
+                          } else {
+                            // Return a simple placeholder when not shown to avoid unnecessary widget creation
+                            // The real widget will be built when controller.showingRunnersManagement becomes true
+                            return Container(
+                              padding: EdgeInsets.all(16),
+                              child: Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.group,
+                                        size: 48, color: Colors.grey),
+                                    SizedBox(height: 16),
+                                    Text(
+                                      'Runners Management',
+                                      style: TextStyle(
+                                          fontSize: 18, color: Colors.grey),
+                                    ),
+                                    SizedBox(height: 8),
+                                    Text(
+                                      'Navigate from the main screen to manage runners',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(color: Colors.grey[600]),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
                           }
-                          // Lightweight placeholder — avoids constructing
-                          // the full runners widget before it is visible.
-                          return const RunnersManagementPlaceholder();
                         },
                       ),
                     ),
-                  ),
+                  )
                 ] else ...[
-                  RaceHeader(controller: controller),
+                  // Sticky header for finished races
+                  RaceHeader(
+                    controller: controller,
+                  ),
+                  // Tab Bar for finished races
                   TabBarWidget(controller: controller),
+                  // Tab Bar View
                   TabBarViewWidget(controller: controller),
                 ],
               ],
-            );
-          },
-        ),
-        // UnsavedChangesBar Selector: rebuilds only when form dirty state,
-        // runner presence, or flow state changes — not on layout navigation.
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: Selector<RaceScreenController,
-              ({bool hasUnsaved, bool runnersEmpty, String flowState, bool showingRunners})>(
-            selector: (_, c) => (
-              hasUnsaved: c.form.hasUnsavedChanges,
-              runnersEmpty: c.raceRunners.isEmpty,
-              flowState: c.flowState,
-              showingRunners: c.showingRunnersManagement,
             ),
-            builder: (_, state, _) {
-              if (state.showingRunners) return const SizedBox.shrink();
-              return UnsavedChangesBar(controller: controller);
-            },
-          ),
-        ),
-      ],
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: UnsavedChangesBar(controller: controller),
+            ),
+          ],
+        );
+      },
     );
   }
 }

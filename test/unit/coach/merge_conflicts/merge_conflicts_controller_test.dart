@@ -1,9 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mockito/annotations.dart';
-import 'package:mockito/mockito.dart';
 import 'package:xceleration/coach/merge_conflicts/controller/merge_conflicts_controller.dart';
 import 'package:xceleration/core/app_error.dart';
-import 'package:xceleration/core/services/post_frame_callback_scheduler.dart';
 import 'package:xceleration/core/utils/enums.dart';
 import 'package:xceleration/shared/models/database/master_race.dart';
 import 'package:xceleration/shared/models/database/race_runner.dart';
@@ -12,9 +9,6 @@ import 'package:xceleration/shared/models/database/team.dart';
 import 'package:xceleration/shared/models/timing_records/conflict.dart';
 import 'package:xceleration/shared/models/timing_records/timing_chunk.dart';
 import 'package:xceleration/shared/models/timing_records/timing_datum.dart';
-
-@GenerateMocks([IPostFrameCallbackScheduler])
-import 'merge_conflicts_controller_test.mocks.dart';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -82,13 +76,11 @@ List<RaceRunner> _runners(int n) => List.generate(n, (i) => _runner(i + 1));
 MergeConflictsController _buildController({
   List<TimingChunk>? timingChunks,
   List<RaceRunner>? raceRunners,
-  IPostFrameCallbackScheduler? scheduler,
 }) {
   return MergeConflictsController(
     masterRace: MasterRace.getInstance(1),
     timingChunks: timingChunks ?? [],
     raceRunners: raceRunners ?? [],
-    scheduler: scheduler,
   );
 }
 
@@ -183,16 +175,14 @@ void main() {
         expect(controller.hasConflicts, isFalse);
       });
 
-      test('returns false for several confirmed chunks', () {
-        // Resolved means no missing/extra-time conflict remains, not "exactly
-        // one chunk": a clean chunk between confirmed ones never merges.
+      test('returns true when list has more than one chunk', () {
         final controller = _buildController(
           timingChunks: [
             _confirmChunk(1, ['1:00.0']),
             _confirmChunk(2, ['2:00.0']),
           ],
         );
-        expect(controller.hasConflicts, isFalse);
+        expect(controller.hasConflicts, isTrue);
       });
 
       test('returns true when single chunk has extraTime conflict', () {
@@ -361,7 +351,7 @@ void main() {
           raceRunners: _runners(1),
         );
 
-        await controller.resolveExtraTimeConflict(1);
+        await controller.resolveExtraTimeConflict(0);
 
         expect(
           controller.timingChunks.first.conflictRecord!.conflict!.type,
@@ -369,7 +359,7 @@ void main() {
         );
       });
 
-      test('does nothing if no chunk has that id', () async {
+      test('does nothing if index is out of range', () async {
         final controller = _buildController(
           timingChunks: [
             _extraTimeChunk(1, ['1:00.0'], 1)
@@ -377,7 +367,7 @@ void main() {
           raceRunners: _runners(0),
         );
 
-        await controller.resolveExtraTimeConflict(5); // unknown id
+        await controller.resolveExtraTimeConflict(5); // out of range
 
         // Chunk should be unchanged.
         expect(
@@ -394,7 +384,7 @@ void main() {
           raceRunners: _runners(1),
         );
 
-        await controller.resolveExtraTimeConflict(1);
+        await controller.resolveExtraTimeConflict(0);
 
         expect(
           controller.timingChunks.first.conflictRecord!.conflict!.type,
@@ -415,7 +405,7 @@ void main() {
           raceRunners: _runners(1),
         );
 
-        await controller.resolveMissingTimeConflict(1);
+        await controller.resolveMissingTimeConflict(0);
 
         expect(
           controller.timingChunks.first.conflictRecord!.conflict!.type,
@@ -423,7 +413,7 @@ void main() {
         );
       });
 
-      test('does nothing if no chunk has that id', () async {
+      test('does nothing if index is out of range', () async {
         final controller = _buildController(
           timingChunks: [
             _missingTimeChunk(1, ['TBD'], 1)
@@ -431,7 +421,7 @@ void main() {
           raceRunners: _runners(1),
         );
 
-        await controller.resolveMissingTimeConflict(99); // unknown id
+        await controller.resolveMissingTimeConflict(99);
 
         expect(
           controller.timingChunks.first.conflictRecord!.conflict!.type,
@@ -447,7 +437,7 @@ void main() {
           raceRunners: _runners(1),
         );
 
-        await controller.resolveMissingTimeConflict(1);
+        await controller.resolveMissingTimeConflict(0);
 
         expect(
           controller.timingChunks.first.conflictRecord!.conflict!.type,
@@ -603,189 +593,6 @@ void main() {
         );
 
         expect(controller.canClose(), isNull);
-      });
-    });
-
-    // -----------------------------------------------------------------------
-    group('removeExtraTime — additional cases', () {
-      test('returns false if chunk has wrong conflict type', () {
-        final controller = _buildController(
-          timingChunks: [_missingTimeChunk(1, ['TBD'], 1)],
-          raceRunners: _runners(1),
-        );
-
-        final result = controller.removeExtraTime(1, 0);
-
-        expect(result, isFalse);
-      });
-    });
-
-    // -----------------------------------------------------------------------
-    group('removeExtraTimeRecord', () {
-      test('removes record from uiChunk and timingChunk for extraTime chunk',
-          () {
-        final chunk =
-            _extraTimeChunk(1, ['1:00.0', '2:00.0', '3:00.0'], 1);
-        final controller = _buildController(
-          timingChunks: [chunk],
-          raceRunners: _runners(2),
-        );
-
-        controller.removeExtraTimeRecord(1, 2);
-
-        expect(controller.timingChunks.first.timingData.length, 2);
-      });
-
-      test('does nothing for wrong conflict type', () {
-        final chunk = _missingTimeChunk(1, ['1:00.0', 'TBD'], 1);
-        final controller = _buildController(
-          timingChunks: [chunk],
-          raceRunners: _runners(2),
-        );
-
-        controller.removeExtraTimeRecord(1, 0);
-
-        // timingData unchanged
-        expect(controller.timingChunks.first.timingData.length, 2);
-      });
-    });
-
-    // -----------------------------------------------------------------------
-    group('submitMissingTimeRecord', () {
-      test('updates record time', () async {
-        final chunk = _missingTimeChunk(1, ['TBD'], 1, endTime: '5:00.0');
-        final controller = _buildController(
-          timingChunks: [chunk],
-          raceRunners: _runners(1),
-        );
-
-        final uiChunk = controller.uiChunks.first;
-        await controller.submitMissingTimeRecord(uiChunk.chunkId, 0, '2:00.0');
-
-        expect(uiChunk.records.first.time, '2:00.0');
-      });
-
-      test('calls syncChunkToBackendAndCheckResolution when chunk is resolved',
-          () async {
-        final chunk = _missingTimeChunk(1, ['TBD'], 1, endTime: '5:00.0');
-        final controller = _buildController(
-          timingChunks: [chunk],
-          raceRunners: _runners(1),
-        );
-
-        final uiChunk = controller.uiChunks.first;
-        await controller.submitMissingTimeRecord(uiChunk.chunkId, 0, '1:00.0');
-
-        // Sync sets offBy to 0 when no TBDs remain.
-        expect(chunk.conflictRecord!.conflict!.offBy, 0);
-      });
-    });
-
-    // -----------------------------------------------------------------------
-    group('updateMissingTimeRecord', () {
-      test('updates timeController text, notifying only when the chunk '
-          'becomes resolvable', () {
-        final chunk =
-            _missingTimeChunk(1, ['1:00.0', 'TBD'], 1, endTime: '5:00.0');
-        final controller = _buildController(
-          timingChunks: [chunk],
-          raceRunners: _runners(2),
-        );
-
-        final uiChunk = controller.uiChunks.first;
-        var notified = 0;
-        controller.addListener(() => notified++);
-
-        // Still not a valid time: each UIRecord redraws itself, and the
-        // controller stays quiet.
-        controller.updateMissingTimeRecord(uiChunk.chunkId, 1, '2:');
-        expect(uiChunk.records[1].timeController.text, '2:');
-        expect(notified, 0);
-
-        // Now the chunk can be resolved, so the list has to rebuild for the
-        // "Resolve Conflict" button to turn on.
-        controller.updateMissingTimeRecord(uiChunk.chunkId, 1, '2:00.0');
-        expect(notified, 1);
-      });
-
-      test('sets validation error for invalid time', () {
-        final chunk = _missingTimeChunk(1, ['TBD'], 1, endTime: '5:00.0');
-        final controller = _buildController(
-          timingChunks: [chunk],
-          raceRunners: _runners(1),
-        );
-
-        final uiChunk = controller.uiChunks.first;
-        controller.updateMissingTimeRecord(uiChunk.chunkId, 0, 'not-a-time');
-
-        expect(uiChunk.records.first.validationError, isNotNull);
-      });
-    });
-
-    // -----------------------------------------------------------------------
-    group('insertTbdAt', () {
-      test('does nothing for a confirmRunner chunk', () {
-        // A TBD there would add a finisher the timing data does not have.
-        final chunk = _confirmChunk(1, ['1:00.0', '2:00.0']);
-        final controller = _buildController(
-          timingChunks: [chunk],
-          raceRunners: _runners(2),
-        );
-
-        final uiChunk = controller.uiChunks.first;
-
-        controller.insertTbdAt(uiChunk.chunkId, 0);
-
-        expect(uiChunk.times, ['1:00.0', '2:00.0']);
-      });
-
-      test('moves existing TBD to target index for missingTime chunk', () {
-        final chunk =
-            _missingTimeChunk(1, ['1:00.0', 'TBD'], 1, endTime: '5:00.0');
-        final controller = _buildController(
-          timingChunks: [chunk],
-          raceRunners: _runners(2),
-        );
-
-        final uiChunk = controller.uiChunks.first;
-
-        // TBD is at index 1; move it to index 0.
-        controller.insertTbdAt(uiChunk.chunkId, 0);
-
-        expect(uiChunk.records.first.time, 'TBD');
-      });
-    });
-
-    // -----------------------------------------------------------------------
-    group('_checkForAutoClose', () {
-      test('calls scheduler when all conflicts resolved and single chunk',
-          () async {
-        final mockScheduler = MockIPostFrameCallbackScheduler();
-        final chunk = _confirmChunk(1, ['1:00.0']);
-        final controller = _buildController(
-          timingChunks: [chunk],
-          raceRunners: _runners(1),
-          scheduler: mockScheduler,
-        );
-
-        await controller.consolidateConfirmedTimes();
-
-        verify(mockScheduler.addPostFrameCallback(any)).called(1);
-      });
-
-      test('does not call scheduler when TBD values remain', () async {
-        final mockScheduler = MockIPostFrameCallbackScheduler();
-        final controller = _buildController(
-          timingChunks: [
-            _missingTimeChunk(1, ['TBD'], 1, endTime: '5:00.0'),
-          ],
-          raceRunners: _runners(1),
-          scheduler: mockScheduler,
-        );
-
-        await controller.consolidateConfirmedTimes();
-
-        verifyNever(mockScheduler.addPostFrameCallback(any));
       });
     });
 

@@ -14,6 +14,11 @@ class ShareFormatSelectionWidget extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text(
+            'Wireless Share',
+            style: AppTypography.titleRegular,
+          ),
+          const SizedBox(height: 12),
           Container(
             width: double.infinity,
             decoration: BoxDecoration(
@@ -26,15 +31,13 @@ class ShareFormatSelectionWidget extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Send to Spectators Nearby',
+                  'Share wirelessly (Nearby)',
                   style: AppTypography.titleSemibold,
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  'Parents and runners open Spectator on their phones and '
-                  'tap Receive Race.',
-                  style: AppTypography.bodyRegular
-                      .copyWith(color: AppColors.mediumColor),
+                const Text(
+                  'Broadcast this finished race to nearby spectator devices.',
+                  style: TextStyle(fontSize: 14, color: Colors.black54),
                 ),
                 const SizedBox(height: 12),
                 SizedBox(
@@ -51,7 +54,7 @@ class ShareFormatSelectionWidget extends StatelessWidget {
                       shape: const StadiumBorder(),
                     ),
                     icon: const Icon(Icons.wifi_tethering),
-                    label: const Text('Send to Spectators'),
+                    label: const Text('Share wirelessly'),
                   ),
                 ),
               ],
@@ -59,7 +62,7 @@ class ShareFormatSelectionWidget extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           Text(
-            'Or Save a Copy',
+            'Choose Your Share Method',
             style: AppTypography.titleRegular,
           ),
           const SizedBox(height: 16),

@@ -4,7 +4,6 @@ import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:googleapis/sheets/v4.dart' as sheets;
 import 'package:xceleration/core/components/dialog_utils.dart';
 import 'package:xceleration/core/utils/logger.dart';
-import 'package:xceleration/core/services/connectivity_service.dart';
 import 'google_auth_service.dart';
 import 'google_picker_service.dart';
 import 'package:path_provider/path_provider.dart';
@@ -14,18 +13,18 @@ import 'package:path_provider/path_provider.dart';
 /// and only accesses files that the user has explicitly chosen
 class GoogleDriveService {
   static GoogleDriveService? _instance;
-  final GoogleAuthService _authService;
-  final ConnectivityService _connectivity;
+  final GoogleAuthService _authService = GoogleAuthService.instance;
   GooglePickerService? _pickerService;
 
+  drive.DriveApi? _driveApi;
+  sheets.SheetsApi? _sheetsApi;
 
   // Note: We don't specify scopes here as GoogleAuthService now handles this centrally
 
-  GoogleDriveService({
-    GoogleAuthService? authService,
-    ConnectivityService? connectivity,
-  })  : _authService = authService ?? GoogleAuthService.instance,
-        _connectivity = connectivity ?? const ConnectivityService();
+  GoogleDriveService._() {
+    // No need to initialize scopes here - GoogleAuthService handles scopes centrally
+    // Picker service is lazily initialized to avoid circular dependency
+  }
 
   /// Get GooglePickerService instance lazily to avoid circular dependency
   GooglePickerService get pickerService {
@@ -34,24 +33,30 @@ class GoogleDriveService {
   }
 
   static GoogleDriveService get instance {
-    _instance ??= GoogleDriveService();
+    _instance ??= GoogleDriveService._();
     return _instance!;
   }
 
-  /// A Drive client with the current access token. Made fresh each time:
-  /// a kept client held the first token, which expires within the hour, and
-  /// every later pick then failed to read the file it had just picked.
+  /// Initialize Drive API client if needed
   Future<drive.DriveApi?> _getDriveApi() async {
+    if (_driveApi != null) return _driveApi;
+
     final client = await _authService.getAuthClient();
     if (client == null) return null;
-    return drive.DriveApi(client);
+
+    _driveApi = drive.DriveApi(client);
+    return _driveApi;
   }
 
-  /// A Sheets client with the current access token; see [_getDriveApi].
+  /// Initialize Sheets API client if needed
   Future<sheets.SheetsApi?> _getSheetsApi() async {
+    if (_sheetsApi != null) return _sheetsApi;
+
     final client = await _authService.getAuthClient();
     if (client == null) return null;
-    return sheets.SheetsApi(client);
+
+    _sheetsApi = sheets.SheetsApi(client);
+    return _sheetsApi;
   }
 
   /// Signs in to Google if not already signed in and sets up Drive API client
@@ -64,7 +69,7 @@ class GoogleDriveService {
       await _getDriveApi();
       return true;
     } catch (error) {
-      Logger.e('Error setting up Google Drive: $error');
+      Logger.d('Error setting up Google Drive: $error');
       return false;
     }
   }
@@ -72,14 +77,12 @@ class GoogleDriveService {
   /// Sign out current user and clear API instances
   Future<void> signOut() async {
     await _authService.signOut();
+    _driveApi = null;
+    _sheetsApi = null;
   }
 
   /// Get file metadata by ID
   Future<drive.File?> getFileInfo(String fileId) async {
-    if (!await _connectivity.isOnline()) {
-      return null;
-    }
-
     final api = await _getDriveApi();
     if (api == null) return null;
 
@@ -96,22 +99,13 @@ class GoogleDriveService {
   /// Returns a local file downloaded from Google Drive
   Future<File?> pickSpreadsheetFile(BuildContext context) async {
     try {
-      if (!await _connectivity.isOnline()) {
-        if (context.mounted) {
-          DialogUtils.showErrorDialog(context,
-              message:
-                  'No internet connection. Please check your connection and try again.');
-        }
-        return null;
-      }
-
-      // Connectivity check only — the picker handles its own OAuth flow.
-      final signedIn = await _authService.signIn(requireWebToken: false);
+      // Make sure we're signed in first
+      final signedIn = await _authService.signIn();
       if (!signedIn) {
         if (context.mounted) {
           DialogUtils.showErrorDialog(context,
               message:
-                  'No internet connection. Please check your connection and try again.');
+                  'Sign-in Failed: Unable to sign in to Google. Please try again.');
         }
         return null;
       }
@@ -129,7 +123,7 @@ class GoogleDriveService {
 
       return file;
     } catch (e) {
-      Logger.e('Error picking spreadsheet file: $e');
+      Logger.d('Error picking spreadsheet file: $e');
       if (context.mounted) {
         DialogUtils.showErrorDialog(context,
             message:
@@ -144,15 +138,6 @@ class GoogleDriveService {
   Future<Map<String, String>?> createGoogleSheet(
       BuildContext context, String title) async {
     try {
-      if (!await _connectivity.isOnline()) {
-        if (context.mounted) {
-          DialogUtils.showErrorDialog(context,
-              message:
-                  'No internet connection. Please check your connection and try again.');
-        }
-        return null;
-      }
-
       // Make sure we're signed in and have Sheets API
       final sheetsApi = await _getSheetsApi();
       final driveApi = await _getDriveApi();
@@ -195,7 +180,7 @@ class GoogleDriveService {
         };
       }, loadingMessage: 'Creating new spreadsheet...');
     } catch (e) {
-      Logger.e('Error creating spreadsheet: $e');
+      Logger.d('Error creating spreadsheet: $e');
 
       if (context.mounted) {
         DialogUtils.showErrorDialog(context,
@@ -208,10 +193,6 @@ class GoogleDriveService {
 
   /// Get the web view link for a file
   Future<String?> getWebViewLink(String fileId) async {
-    if (!await _connectivity.isOnline()) {
-      return null;
-    }
-
     final api = await _getDriveApi();
     if (api == null) return null;
 
@@ -230,10 +211,6 @@ class GoogleDriveService {
 
   /// Set a file to be accessible to anyone with the link
   Future<bool> setFilePublicPermission(String fileId) async {
-    if (!await _connectivity.isOnline()) {
-      return false;
-    }
-
     final api = await _getDriveApi();
     if (api == null) return false;
 
@@ -248,7 +225,7 @@ class GoogleDriveService {
       );
       return true;
     } catch (e) {
-      Logger.e('Error setting file permissions: $e');
+      Logger.d('Error setting file permissions: $e');
       return false;
     }
   }
@@ -260,11 +237,6 @@ class GoogleDriveService {
     Logger.d('Downloading file: $fileId, fileName: $fileName');
 
     try {
-      if (!await _connectivity.isOnline()) {
-        Logger.d('No internet connection — skipping file download');
-        return null;
-      }
-
       // Regular file download using API and auth
       final accessToken = await _authService.iosAccessToken;
       if (accessToken == null) {
@@ -290,8 +262,7 @@ class GoogleDriveService {
 
         // Create a temporary file
         final directory = await getTemporaryDirectory();
-        final safeFileName = fileName.replaceAll(RegExp(r'[/\\:*?"<>|]'), '-');
-        String filePath = '${directory.path}/$safeFileName';
+        String filePath = '${directory.path}/$fileName';
 
         final file = File(filePath);
         await file.writeAsBytes(response.bodyBytes);
@@ -299,13 +270,13 @@ class GoogleDriveService {
         Logger.d('File downloaded successfully to $filePath');
         return file;
       } catch (e) {
-        Logger.e('Error downloading file: $e');
+        Logger.d('Error downloading file: $e');
         return null;
       } finally {
         authClient.close();
       }
     } catch (e) {
-      Logger.e('Error in _downloadFile: $e');
+      Logger.d('Error in _downloadFile: $e');
       return null;
     }
   }

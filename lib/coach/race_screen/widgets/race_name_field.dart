@@ -4,11 +4,13 @@ import '../controller/race_screen_controller.dart';
 import '../controller/race_form_state.dart';
 
 class RaceNameField extends StatelessWidget {
-  final RaceScreenController controller;
+  final RaceController controller;
+  final StateSetter setSheetState;
   final ValueChanged<String>? onChanged;
 
   const RaceNameField({
     required this.controller,
+    required this.setSheetState,
     this.onChanged,
     super.key,
   });
@@ -23,9 +25,11 @@ class RaceNameField extends StatelessWidget {
         hint: 'Enter race name',
         error: controller.form.errorFor(RaceField.name),
         onChanged: (value) {
-          controller.form.applyValidation(RaceField.name);
+          controller.validateName(
+              controller.form.nameController.text, setSheetState);
           if (onChanged != null) onChanged!(value);
         },
+        setSheetState: setSheetState,
       ),
     );
   }

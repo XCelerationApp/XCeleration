@@ -15,7 +15,7 @@ class Conflict {
   }
 
   String encode() {
-    return '${type.index},$offBy';
+    return '$type,$offBy';
   }
 
   factory Conflict.decode(String encoded) {

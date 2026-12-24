@@ -48,9 +48,12 @@ For every file or feature you refactor, follow this sequence:
 Run after every meaningful change:
 
 ```sh
+dart format .
 flutter analyze
-python3 scripts/test_runner.py
+flutter test 2>&1 | tail -20
 ```
+
+> `flutter test` produces large output that gets truncated and saved to a temp file, requiring a second command to check results. Piping to `tail -20` avoids this — you see the summary directly. If a test fails, re-run without the pipe to get full output.
 
 All three must pass before continuing. Note: If any of them fail and you are unsure whether the failure is caused by an incorrect refactor versus an intentional behavior change that has made the existing tests stale, stop and present this dilemma to the user, waiting for their decision before changing either the implementation or the tests. This is primarily for complex logic refactors.
 
@@ -76,8 +79,9 @@ Before marking a module complete:
 - [ ] Class under ~300 lines (or justified)
 - [ ] Functions typically under 50 lines
 - [ ] All public methods unit tested
+- [ ] `dart format .` passes (no changes)
 - [ ] `flutter analyze` passes
-- [ ] `python3 scripts/test_runner.py` passes
+- [ ] `flutter test` passes
 
 ---
 
@@ -294,5 +298,6 @@ Key rules that apply during refactoring:
 - No logic in widgets
 - Public methods fully unit tested
 - Class size reasonable
+- `dart format .` clean (no changes)
 - `flutter analyze` clean
-- `python3 scripts/test_runner.py` clean
+- `flutter test` clean

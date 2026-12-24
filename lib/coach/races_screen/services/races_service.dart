@@ -1,77 +1,43 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/repositories/i_race_repository.dart';
 import 'package:xceleration/core/services/auth_service.dart';
-import 'package:xceleration/core/services/service_locator.dart';
+import 'package:xceleration/shared/models/database/master_race.dart';
 import '../../../shared/models/database/race.dart';
+import '../../../core/utils/database_helper.dart';
 
-abstract interface class IRacesService {
-  Future<List<Race>> loadRaces();
-  Future<int> createRace(Race race);
-  Future<void> updateRace(Race race);
-  Future<void> deleteRace(int raceId);
-  String? validateName(String name);
-  String? validateLocation(String location);
-  String? validateDate(String dateString);
-  String? validateDistance(String distanceString);
-  String? getFirstError({
-    required TextEditingController nameController,
-    required TextEditingController locationController,
-    required TextEditingController dateController,
-    required TextEditingController distanceController,
-    required List<TextEditingController> teamControllers,
-  });
-}
-
-class RacesService implements IRacesService {
-  final IRaceRepository _db;
-  final String? Function() _currentUserId;
-
-  RacesService({
-    IRaceRepository? db,
-    String? Function()? currentUserId,
-  })  : _db = db ?? ServiceLocator.get<IRaceRepository>(),
-        _currentUserId =
-            currentUserId ?? (() => AuthService.instance.currentUserId);
-
+class RacesService {
   /// Loads all races from the database.
-  @override
-  Future<List<Race>> loadRaces() async {
-    return await _db.getAllRaces();
+  static Future<List<Race>> loadRaces() async {
+    return await DatabaseHelper.instance.getAllRaces();
   }
 
   /// Creates a new race in the database.
-  @override
-  Future<int> createRace(Race race) async {
-    final ownerId = _currentUserId();
+  static Future<int> createRace(Race race) async {
+    // Stamp owner on create
+    final ownerId = AuthService.instance.currentUserId;
     final raceWithOwner = race.copyWith(ownerUserId: ownerId);
-    return await _db.createRace(raceWithOwner);
+    return await DatabaseHelper.instance.createRace(raceWithOwner);
   }
 
   /// Updates an existing race in the database.
-  @override
-  Future<void> updateRace(Race race) async {
-    await _db.updateRace(race);
+  static Future<void> updateRace(Race race) async {
+    await MasterRace.getInstance(race.raceId!).updateRace(race);
   }
 
   /// Deletes a race from the database.
-  @override
-  Future<void> deleteRace(int raceId) async {
-    await _db.deleteRace(raceId);
+  static Future<void> deleteRace(int raceId) async {
+    await DatabaseHelper.instance.deleteRace(raceId);
   }
 
   /// Validates race creation form fields.
-  @override
-  String? validateName(String name) {
+  static String? validateName(String name) {
     return name.isEmpty ? 'Please enter a race name' : null;
   }
 
-  @override
-  String? validateLocation(String location) {
+  static String? validateLocation(String location) {
     return location.isEmpty ? 'Please enter a location' : null;
   }
 
-  @override
-  String? validateDate(String dateString) {
+  static String? validateDate(String dateString) {
     if (dateString.isEmpty) return 'Please select a date';
     try {
       final date = DateTime.parse(dateString);
@@ -82,8 +48,7 @@ class RacesService implements IRacesService {
     }
   }
 
-  @override
-  String? validateDistance(String distanceString) {
+  static String? validateDistance(String distanceString) {
     if (distanceString.isEmpty) return 'Please enter a race distance';
     try {
       final distance = double.parse(distanceString);
@@ -94,8 +59,7 @@ class RacesService implements IRacesService {
     }
   }
 
-  @override
-  String? getFirstError({
+  static String? getFirstError({
     required TextEditingController nameController,
     required TextEditingController locationController,
     required TextEditingController dateController,

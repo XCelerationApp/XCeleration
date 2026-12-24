@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../controller/timing_controller.dart';
-import '../../shared/widgets/race_day_controls.dart';
-import 'race_controls_widget.dart';
-import 'timer_display_widget.dart';
+import '../../../core/components/race_components.dart';
 
-/// Whether the clock is running, how many finishes are logged, and the
-/// clock itself, with Stop kept up here, away from Log Finish.
 class RaceStatusWidget extends StatelessWidget {
   final TimingController controller;
   const RaceStatusWidget({
@@ -16,28 +12,36 @@ class RaceStatusWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String status;
-    final Color statusColor;
-    final running = controller.startTime != null && !controller.raceStopped;
+    String status;
+    Color statusColor;
 
     if (controller.startTime == null) {
       status = 'Ready';
-      statusColor = AppColors.mediumColor;
+      statusColor = Colors.black54;
     } else if (controller.raceStopped) {
-      status = 'Stopped';
-      statusColor = Colors.green.shade700;
+      status = 'Finished';
+      statusColor = Colors.green[700]!;
     } else {
-      status = 'Running';
+      status = 'In progress';
       statusColor = AppColors.primaryColor;
     }
 
-    final count = controller.runnerCount ?? 0;
-    return RaceDayStatusBar(
+    // Get the last non-null place among uiRecords, or null if none
+    late final int? lastPlace;
+    try {
+      lastPlace = controller.uiRecords
+          .lastWhere((r) => r.place != null,
+              orElse: () => throw Exception('No place found'))
+          .place;
+    } catch (e) {
+      lastPlace = null;
+    }
+
+    return RaceStatusHeaderWidget(
       status: status,
-      color: statusColor,
-      count: '$count ${count == 1 ? 'finish' : 'finishes'}',
-      onStop: running ? () => confirmStopTimer(context, controller) : null,
-      trailing: TimerDisplayWidget(controller: controller),
+      statusColor: statusColor,
+      runnerCount: lastPlace,
+      recordLabel: 'Runners',
     );
   }
 }

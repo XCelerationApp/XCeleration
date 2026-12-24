@@ -4,25 +4,23 @@ import '../controller/races_controller.dart';
 
 class RaceNameField extends StatelessWidget {
   final RacesController controller;
+  final StateSetter setSheetState;
 
-  const RaceNameField({required this.controller, super.key});
+  const RaceNameField(
+      {required this.controller, required this.setSheetState, super.key});
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: controller.nameErrorNotifier,
-      builder: (context, _) => buildInputRow(
-        label: 'Name',
-        inputWidget: buildTextField(
-          context: context,
-          controller: controller.nameController,
-          hint: 'Enter race name',
-          // The only field on the sheet, so typing can start at once.
-          autofocus: true,
-          error: controller.nameError,
-          onChanged: (_) =>
-              controller.validateName(controller.nameController.text),
-        ),
+    return buildInputRow(
+      label: 'Name',
+      inputWidget: buildTextField(
+        context: context,
+        controller: controller.nameController,
+        hint: 'Enter race name',
+        error: controller.nameError,
+        onChanged: (_) => controller.validateName(
+            controller.nameController.text, setSheetState),
+        setSheetState: setSheetState,
       ),
     );
   }

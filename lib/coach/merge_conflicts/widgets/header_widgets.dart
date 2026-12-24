@@ -4,9 +4,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/typography.dart';
 import '../../../core/utils/enums.dart';
 import 'package:xceleration/core/utils/color_utils.dart';
-import 'package:xceleration/core/utils/time_formatter.dart';
-import '../../bib_conflict_resolution/utils/ordinal.dart';
-import '../../../core/components/how_to_decide.dart';
 
 class ConflictHeader extends StatelessWidget {
   const ConflictHeader({
@@ -17,9 +14,6 @@ class ConflictHeader extends StatelessWidget {
     this.offBy,
     this.removedCount = 0,
     this.enteredCount = 0,
-    this.firstPlace,
-    this.lastPlace,
-    this.suggestion,
   });
   final ConflictType type;
   final String startTime;
@@ -28,40 +22,15 @@ class ConflictHeader extends StatelessWidget {
   final int removedCount;
   final int enteredCount;
 
-  /// The places the batch covers, to say where in the race it is.
-  final int? firstPlace;
-  final int? lastPlace;
-
-  /// What the app can point out, e.g. a time right after another, like a
-  /// double tap.
-  final String? suggestion;
-
   @override
   Widget build(BuildContext context) {
-    final several = offBy != null && offBy! > 1;
-    final where = firstPlace != null && lastPlace != null
-        ? ' between ${ordinal(firstPlace!)} and ${ordinal(lastPlace!)} place'
-        : '';
     final String title = type == ConflictType.extraTime
-        ? '${several ? '$offBy extra times' : 'An extra time'}$where'
-        : '${several ? '$offBy times are' : 'A time is'} missing$where';
-    final range = TimeFormatter.isDuration(startTime) &&
-            TimeFormatter.isDuration(endTime)
-        ? 'Times $startTime to $endTime'
-        : TimeFormatter.isDuration(endTime)
-            ? 'Times up to $endTime'
-            : null;
+        ? 'Extra Time${(offBy != null && offBy! > 1) ? 's' : ''} Detected'
+        : 'Missing Time${(offBy != null && offBy! > 1) ? 's' : ''} Detected';
     final String description = type == ConflictType.extraTime
-        ? 'The Timer has more times than runners here. Tap ✕ on the time '
-            'that was not a runner; the times below move up a place.'
-        : 'The Timer missed a runner here. Tap + on the runner whose time is '
-            'missing; the times below move down a place, and you type the '
-            'missing time into the box.';
+        ? 'There are more times than runners. Please select the extra time that should be removed from the results by clicking the X button next to it.'
+        : 'There are more runners than times. Please enter a missing time to the correct runner by clicking the + button next to it.';
 
-    final places = firstPlace != null && lastPlace != null
-        ? '${ordinal(firstPlace!)} to ${ordinal(lastPlace!)}'
-        : 'these places';
-    final accent = ColorUtils.withOpacity(AppColors.primaryColor, 0.8);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -76,47 +45,17 @@ class ConflictHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            title,
+            '$title at $endTime',
             style: AppTypography.bodySemibold.copyWith(
               color: AppColors.primaryColor,
             ),
           ),
-          if (range != null)
-            Text(
-              range,
-              style: AppTypography.caption.copyWith(color: accent),
-            ),
           const SizedBox(height: 4),
           Text(
             description,
-            style: AppTypography.smallBodyRegular.copyWith(color: accent),
-          ),
-          if (suggestion != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.lightbulb_outline,
-                    size: 16, color: AppColors.primaryColor),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    suggestion!,
-                    style: AppTypography.smallBodySemibold
-                        .copyWith(color: AppColors.primaryColor),
-                  ),
-                ),
-              ],
+            style: AppTypography.smallBodyRegular.copyWith(
+              color: ColorUtils.withOpacity(AppColors.primaryColor, 0.8),
             ),
-          ],
-          const SizedBox(height: 4),
-          HowToDecide(
-            tips: type == ConflictType.extraTime
-                ? ConflictTips.extraTime(places)
-                : ConflictTips.missingTime(places),
-            lastResort: type == ConflictType.extraTime
-                ? ConflictTips.extraLastResort
-                : ConflictTips.missingLastResort,
           ),
         ],
       ),
@@ -164,9 +103,7 @@ class ConfirmHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  TimeFormatter.isDuration(confirmTime)
-                      ? 'Confirmed Results at $confirmTime'
-                      : 'Confirmed Results',
+                  'Confirmed Results at $confirmTime',
                   style: AppTypography.bodySemibold.copyWith(
                     color: Colors.green,
                   ),
@@ -188,7 +125,9 @@ class ConfirmHeader extends StatelessWidget {
 }
 
 class ConfirmationRecord extends StatelessWidget {
-  const ConfirmationRecord(this.index, this.timeRecord, {super.key});
+  const ConfirmationRecord(this.context, this.index, this.timeRecord,
+      {super.key});
+  final BuildContext context;
   final int index;
   final TimingDatum timeRecord;
 

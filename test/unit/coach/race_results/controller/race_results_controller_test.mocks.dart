@@ -3,20 +3,18 @@
 // Do not manually edit this file.
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
-import 'dart:async' as _i5;
-import 'dart:ui' as _i12;
+import 'dart:async' as _i6;
+import 'dart:ui' as _i11;
 
 import 'package:mockito/mockito.dart' as _i1;
-import 'package:mockito/src/dummies.dart' as _i8;
-import 'package:xceleration/coach/race_results/model/results_record.dart'
-    as _i9;
-import 'package:xceleration/coach/race_results/model/team_record.dart' as _i11;
-import 'package:xceleration/core/result.dart' as _i6;
-import 'package:xceleration/shared/models/database/base_models.dart' as _i2;
-import 'package:xceleration/shared/models/database/master_race.dart' as _i7;
-import 'package:xceleration/shared/models/database/race_result.dart' as _i10;
-import 'package:xceleration/shared/services/i_race_results_service.dart' as _i4;
-import 'package:xceleration/shared/services/race_results_service.dart' as _i3;
+import 'package:mockito/src/dummies.dart' as _i9;
+import 'package:xceleration/coach/race_results/model/team_record.dart' as _i10;
+import 'package:xceleration/core/result.dart' as _i7;
+import 'package:xceleration/core/utils/database_helper.dart' as _i2;
+import 'package:xceleration/shared/models/database/base_models.dart' as _i3;
+import 'package:xceleration/shared/models/database/master_race.dart' as _i8;
+import 'package:xceleration/shared/services/i_race_results_service.dart' as _i5;
+import 'package:xceleration/shared/services/race_results_service.dart' as _i4;
 
 // ignore_for_file: type=lint
 // ignore_for_file: avoid_redundant_argument_values
@@ -33,359 +31,372 @@ import 'package:xceleration/shared/services/race_results_service.dart' as _i3;
 // ignore_for_file: subtype_of_sealed_class
 // ignore_for_file: invalid_use_of_internal_member
 
-class _FakeRace_0 extends _i1.SmartFake implements _i2.Race {
-  _FakeRace_0(Object parent, Invocation parentInvocation)
-    : super(parent, parentInvocation);
+class _FakeDatabaseHelper_0 extends _i1.SmartFake
+    implements _i2.DatabaseHelper {
+  _FakeDatabaseHelper_0(
+    Object parent,
+    Invocation parentInvocation,
+  ) : super(
+          parent,
+          parentInvocation,
+        );
 }
 
-class _FakeRaceResultsData_1 extends _i1.SmartFake
-    implements _i3.RaceResultsData {
-  _FakeRaceResultsData_1(Object parent, Invocation parentInvocation)
-    : super(parent, parentInvocation);
+class _FakeRace_1 extends _i1.SmartFake implements _i3.Race {
+  _FakeRace_1(
+    Object parent,
+    Invocation parentInvocation,
+  ) : super(
+          parent,
+          parentInvocation,
+        );
+}
+
+class _FakeRaceResultsData_2 extends _i1.SmartFake
+    implements _i4.RaceResultsData {
+  _FakeRaceResultsData_2(
+    Object parent,
+    Invocation parentInvocation,
+  ) : super(
+          parent,
+          parentInvocation,
+        );
 }
 
 /// A class which mocks [IRaceResultsService].
 ///
 /// See the documentation for Mockito's code generation for more information.
 class MockIRaceResultsService extends _i1.Mock
-    implements _i4.IRaceResultsService {
+    implements _i5.IRaceResultsService {
   MockIRaceResultsService() {
     _i1.throwOnMissingStub(this);
   }
 
   @override
-  _i5.Future<_i6.Result<_i3.RaceResultsData>> calculateCompleteRaceResults(
-    _i7.MasterRace? masterRace,
-  ) =>
+  _i6.Future<_i7.Result<_i4.RaceResultsData>> calculateCompleteRaceResults(
+          _i8.MasterRace? masterRace) =>
       (super.noSuchMethod(
-            Invocation.method(#calculateCompleteRaceResults, [masterRace]),
-            returnValue: _i5.Future<_i6.Result<_i3.RaceResultsData>>.value(
-              _i8.dummyValue<_i6.Result<_i3.RaceResultsData>>(
-                this,
-                Invocation.method(#calculateCompleteRaceResults, [masterRace]),
-              ),
-            ),
-          )
-          as _i5.Future<_i6.Result<_i3.RaceResultsData>>);
-
-  @override
-  List<_i9.ResultsRecord> convertToResultsRecords(
-    List<_i10.RaceResult>? raceResults, {
-    double? raceDistance,
-    String? distanceUnit,
-  }) =>
-      (super.noSuchMethod(
-            Invocation.method(
-              #convertToResultsRecords,
-              [raceResults],
-              {#raceDistance: raceDistance, #distanceUnit: distanceUnit},
-            ),
-            returnValue: <_i9.ResultsRecord>[],
-          )
-          as List<_i9.ResultsRecord>);
+        Invocation.method(
+          #calculateCompleteRaceResults,
+          [masterRace],
+        ),
+        returnValue: _i6.Future<_i7.Result<_i4.RaceResultsData>>.value(
+            _i9.dummyValue<_i7.Result<_i4.RaceResultsData>>(
+          this,
+          Invocation.method(
+            #calculateCompleteRaceResults,
+            [masterRace],
+          ),
+        )),
+      ) as _i6.Future<_i7.Result<_i4.RaceResultsData>>);
 }
 
 /// A class which mocks [MasterRace].
 ///
 /// See the documentation for Mockito's code generation for more information.
-class MockMasterRace extends _i1.Mock implements _i7.MasterRace {
+class MockMasterRace extends _i1.Mock implements _i8.MasterRace {
   MockMasterRace() {
     _i1.throwOnMissingStub(this);
   }
 
   @override
-  int get raceId =>
-      (super.noSuchMethod(Invocation.getter(#raceId), returnValue: 0) as int);
+  int get raceId => (super.noSuchMethod(
+        Invocation.getter(#raceId),
+        returnValue: 0,
+      ) as int);
 
   @override
-  _i5.Future<_i2.Race> get race =>
+  _i2.DatabaseHelper get db => (super.noSuchMethod(
+        Invocation.getter(#db),
+        returnValue: _FakeDatabaseHelper_0(
+          this,
+          Invocation.getter(#db),
+        ),
+      ) as _i2.DatabaseHelper);
+
+  @override
+  _i6.Future<_i3.Race> get race => (super.noSuchMethod(
+        Invocation.getter(#race),
+        returnValue: _i6.Future<_i3.Race>.value(_FakeRace_1(
+          this,
+          Invocation.getter(#race),
+        )),
+      ) as _i6.Future<_i3.Race>);
+
+  @override
+  _i6.Future<List<_i3.RaceParticipant>> get raceParticipants =>
       (super.noSuchMethod(
-            Invocation.getter(#race),
-            returnValue: _i5.Future<_i2.Race>.value(
-              _FakeRace_0(this, Invocation.getter(#race)),
-            ),
-          )
-          as _i5.Future<_i2.Race>);
+        Invocation.getter(#raceParticipants),
+        returnValue: _i6.Future<List<_i3.RaceParticipant>>.value(
+            <_i3.RaceParticipant>[]),
+      ) as _i6.Future<List<_i3.RaceParticipant>>);
 
   @override
-  _i5.Future<List<_i2.RaceParticipant>> get raceParticipants =>
+  _i6.Future<List<_i3.RaceRunner>> get raceRunners => (super.noSuchMethod(
+        Invocation.getter(#raceRunners),
+        returnValue: _i6.Future<List<_i3.RaceRunner>>.value(<_i3.RaceRunner>[]),
+      ) as _i6.Future<List<_i3.RaceRunner>>);
+
+  @override
+  _i6.Future<List<_i3.Team>> get teams => (super.noSuchMethod(
+        Invocation.getter(#teams),
+        returnValue: _i6.Future<List<_i3.Team>>.value(<_i3.Team>[]),
+      ) as _i6.Future<List<_i3.Team>>);
+
+  @override
+  _i6.Future<Map<_i3.Team, List<_i3.RaceRunner>>> get teamtoRaceRunnersMap =>
       (super.noSuchMethod(
-            Invocation.getter(#raceParticipants),
-            returnValue: _i5.Future<List<_i2.RaceParticipant>>.value(
-              <_i2.RaceParticipant>[],
-            ),
-          )
-          as _i5.Future<List<_i2.RaceParticipant>>);
+        Invocation.getter(#teamtoRaceRunnersMap),
+        returnValue: _i6.Future<Map<_i3.Team, List<_i3.RaceRunner>>>.value(
+            <_i3.Team, List<_i3.RaceRunner>>{}),
+      ) as _i6.Future<Map<_i3.Team, List<_i3.RaceRunner>>>);
 
   @override
-  _i5.Future<List<_i2.RaceRunner>> get raceRunners =>
+  _i6.Future<Map<_i3.Team, List<_i3.RaceRunner>>> get filteredSearchResults =>
       (super.noSuchMethod(
-            Invocation.getter(#raceRunners),
-            returnValue: _i5.Future<List<_i2.RaceRunner>>.value(
-              <_i2.RaceRunner>[],
-            ),
-          )
-          as _i5.Future<List<_i2.RaceRunner>>);
+        Invocation.getter(#filteredSearchResults),
+        returnValue: _i6.Future<Map<_i3.Team, List<_i3.RaceRunner>>>.value(
+            <_i3.Team, List<_i3.RaceRunner>>{}),
+      ) as _i6.Future<Map<_i3.Team, List<_i3.RaceRunner>>>);
 
   @override
-  _i5.Future<List<_i2.Team>> get teams =>
+  _i6.Future<List<_i3.RaceResult>> get results => (super.noSuchMethod(
+        Invocation.getter(#results),
+        returnValue: _i6.Future<List<_i3.RaceResult>>.value(<_i3.RaceResult>[]),
+      ) as _i6.Future<List<_i3.RaceResult>>);
+
+  @override
+  _i6.Future<List<_i10.TeamRecord>> get teamStandings => (super.noSuchMethod(
+        Invocation.getter(#teamStandings),
+        returnValue:
+            _i6.Future<List<_i10.TeamRecord>>.value(<_i10.TeamRecord>[]),
+      ) as _i6.Future<List<_i10.TeamRecord>>);
+
+  @override
+  _i6.Future<_i4.RaceResultsData> get raceResultsData => (super.noSuchMethod(
+        Invocation.getter(#raceResultsData),
+        returnValue:
+            _i6.Future<_i4.RaceResultsData>.value(_FakeRaceResultsData_2(
+          this,
+          Invocation.getter(#raceResultsData),
+        )),
+      ) as _i6.Future<_i4.RaceResultsData>);
+
+  @override
+  bool get hasListeners => (super.noSuchMethod(
+        Invocation.getter(#hasListeners),
+        returnValue: false,
+      ) as bool);
+
+  @override
+  _i6.Future<_i3.RaceRunner?> getRaceRunnerFromRaceParticipant(
+          _i3.RaceParticipant? raceParticipant) =>
       (super.noSuchMethod(
-            Invocation.getter(#teams),
-            returnValue: _i5.Future<List<_i2.Team>>.value(<_i2.Team>[]),
-          )
-          as _i5.Future<List<_i2.Team>>);
+        Invocation.method(
+          #getRaceRunnerFromRaceParticipant,
+          [raceParticipant],
+        ),
+        returnValue: _i6.Future<_i3.RaceRunner?>.value(),
+      ) as _i6.Future<_i3.RaceRunner?>);
 
   @override
-  _i5.Future<Map<_i2.Team, List<_i2.RaceRunner>>> get teamtoRaceRunnersMap =>
+  _i6.Future<void> updateRaceParticipant(
+          _i3.RaceParticipant? raceParticipant) =>
       (super.noSuchMethod(
-            Invocation.getter(#teamtoRaceRunnersMap),
-            returnValue: _i5.Future<Map<_i2.Team, List<_i2.RaceRunner>>>.value(
-              <_i2.Team, List<_i2.RaceRunner>>{},
-            ),
-          )
-          as _i5.Future<Map<_i2.Team, List<_i2.RaceRunner>>>);
+        Invocation.method(
+          #updateRaceParticipant,
+          [raceParticipant],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
 
   @override
-  _i5.Future<Map<_i2.Team, List<_i2.RaceRunner>>> get filteredSearchResults =>
+  _i6.Future<void> addRaceParticipant(_i3.RaceParticipant? raceParticipant) =>
       (super.noSuchMethod(
-            Invocation.getter(#filteredSearchResults),
-            returnValue: _i5.Future<Map<_i2.Team, List<_i2.RaceRunner>>>.value(
-              <_i2.Team, List<_i2.RaceRunner>>{},
-            ),
-          )
-          as _i5.Future<Map<_i2.Team, List<_i2.RaceRunner>>>);
+        Invocation.method(
+          #addRaceParticipant,
+          [raceParticipant],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
 
   @override
-  _i5.Future<List<_i10.RaceResult>> get results =>
+  _i6.Future<void> addRaceParticipantsBulk(
+          List<_i3.RaceParticipant>? raceParticipants) =>
       (super.noSuchMethod(
-            Invocation.getter(#results),
-            returnValue: _i5.Future<List<_i10.RaceResult>>.value(
-              <_i10.RaceResult>[],
-            ),
-          )
-          as _i5.Future<List<_i10.RaceResult>>);
+        Invocation.method(
+          #addRaceParticipantsBulk,
+          [raceParticipants],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
 
   @override
-  _i5.Future<List<_i11.TeamRecord>> get teamStandings =>
+  _i6.Future<void> removeRaceParticipant(
+          _i3.RaceParticipant? raceParticipant) =>
       (super.noSuchMethod(
-            Invocation.getter(#teamStandings),
-            returnValue: _i5.Future<List<_i11.TeamRecord>>.value(
-              <_i11.TeamRecord>[],
-            ),
-          )
-          as _i5.Future<List<_i11.TeamRecord>>);
+        Invocation.method(
+          #removeRaceParticipant,
+          [raceParticipant],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
 
   @override
-  _i5.Future<_i3.RaceResultsData> get raceResultsData =>
+  _i6.Future<void> addTeamParticipant(_i3.TeamParticipant? teamParticipant) =>
       (super.noSuchMethod(
-            Invocation.getter(#raceResultsData),
-            returnValue: _i5.Future<_i3.RaceResultsData>.value(
-              _FakeRaceResultsData_1(this, Invocation.getter(#raceResultsData)),
-            ),
-          )
-          as _i5.Future<_i3.RaceResultsData>);
+        Invocation.method(
+          #addTeamParticipant,
+          [teamParticipant],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
 
   @override
-  bool get hasListeners =>
-      (super.noSuchMethod(Invocation.getter(#hasListeners), returnValue: false)
-          as bool);
-
-  @override
-  _i5.Future<_i2.RaceRunner?> getRaceRunnerFromRaceParticipant(
-    _i2.RaceParticipant? raceParticipant,
-  ) =>
+  _i6.Future<void> removeTeamFromRace(_i3.TeamParticipant? teamParticipant) =>
       (super.noSuchMethod(
-            Invocation.method(#getRaceRunnerFromRaceParticipant, [
-              raceParticipant,
-            ]),
-            returnValue: _i5.Future<_i2.RaceRunner?>.value(),
-          )
-          as _i5.Future<_i2.RaceRunner?>);
+        Invocation.method(
+          #removeTeamFromRace,
+          [teamParticipant],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
 
   @override
-  _i5.Future<void> updateRaceParticipant(
-    _i2.RaceParticipant? raceParticipant,
-  ) =>
+  _i6.Future<void> updateRace(_i3.Race? race) => (super.noSuchMethod(
+        Invocation.method(
+          #updateRace,
+          [race],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
+
+  @override
+  _i6.Future<void> removeRaceRunner(_i3.RaceRunner? raceRunner) =>
       (super.noSuchMethod(
-            Invocation.method(#updateRaceParticipant, [raceParticipant]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
+        Invocation.method(
+          #removeRaceRunner,
+          [raceRunner],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
 
   @override
-  _i5.Future<void> addRaceParticipant(_i2.RaceParticipant? raceParticipant) =>
+  _i6.Future<void> addResult(_i3.RaceResult? result) => (super.noSuchMethod(
+        Invocation.method(
+          #addResult,
+          [result],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
+
+  @override
+  _i6.Future<void> saveResults(List<_i3.RaceResult>? results) =>
       (super.noSuchMethod(
-            Invocation.method(#addRaceParticipant, [raceParticipant]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
+        Invocation.method(
+          #saveResults,
+          [results],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
 
   @override
-  _i5.Future<void> addRaceParticipantsBulk(
-    List<_i2.RaceParticipant>? raceParticipants,
-  ) =>
+  _i6.Future<_i3.Team?> getTeamByName(String? teamName) => (super.noSuchMethod(
+        Invocation.method(
+          #getTeamByName,
+          [teamName],
+        ),
+        returnValue: _i6.Future<_i3.Team?>.value(),
+      ) as _i6.Future<_i3.Team?>);
+
+  @override
+  _i6.Future<_i3.RaceRunner?> getRaceRunnerByBib(String? bibNumber) =>
       (super.noSuchMethod(
-            Invocation.method(#addRaceParticipantsBulk, [raceParticipants]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
+        Invocation.method(
+          #getRaceRunnerByBib,
+          [bibNumber],
+        ),
+        returnValue: _i6.Future<_i3.RaceRunner?>.value(),
+      ) as _i6.Future<_i3.RaceRunner?>);
 
   @override
-  _i5.Future<void> removeRaceParticipant(
-    _i2.RaceParticipant? raceParticipant,
-  ) =>
-      (super.noSuchMethod(
-            Invocation.method(#removeRaceParticipant, [raceParticipant]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
-
-  @override
-  _i5.Future<void> addTeamParticipant(_i2.TeamParticipant? teamParticipant) =>
-      (super.noSuchMethod(
-            Invocation.method(#addTeamParticipant, [teamParticipant]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
-
-  @override
-  _i5.Future<void> removeTeamFromRace(_i2.TeamParticipant? teamParticipant) =>
-      (super.noSuchMethod(
-            Invocation.method(#removeTeamFromRace, [teamParticipant]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
-
-  @override
-  _i5.Future<void> updateRace(_i2.Race? race) =>
-      (super.noSuchMethod(
-            Invocation.method(#updateRace, [race]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
-
-  @override
-  _i5.Future<void> removeRaceRunner(_i2.RaceRunner? raceRunner) =>
-      (super.noSuchMethod(
-            Invocation.method(#removeRaceRunner, [raceRunner]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
-
-  @override
-  _i5.Future<void> addResult(_i10.RaceResult? result) =>
-      (super.noSuchMethod(
-            Invocation.method(#addResult, [result]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
-
-  @override
-  _i5.Future<void> saveResults(List<_i10.RaceResult>? results) =>
-      (super.noSuchMethod(
-            Invocation.method(#saveResults, [results]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
-
-  @override
-  _i5.Future<_i2.Team?> getTeamByName(String? teamName) =>
-      (super.noSuchMethod(
-            Invocation.method(#getTeamByName, [teamName]),
-            returnValue: _i5.Future<_i2.Team?>.value(),
-          )
-          as _i5.Future<_i2.Team?>);
-
-  @override
-  _i5.Future<_i2.RaceRunner?> getRaceRunnerByBib(String? bibNumber) =>
-      (super.noSuchMethod(
-            Invocation.method(#getRaceRunnerByBib, [bibNumber]),
-            returnValue: _i5.Future<_i2.RaceRunner?>.value(),
-          )
-          as _i5.Future<_i2.RaceRunner?>);
-
-  @override
-  _i5.Future<void> searchRaceRunners(
+  _i6.Future<void> searchRaceRunners(
     String? query, [
     String? searchAttribute = 'all',
   ]) =>
       (super.noSuchMethod(
-            Invocation.method(#searchRaceRunners, [query, searchAttribute]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
+        Invocation.method(
+          #searchRaceRunners,
+          [
+            query,
+            searchAttribute,
+          ],
+        ),
+        returnValue: _i6.Future<void>.value(),
+        returnValueForMissingStub: _i6.Future<void>.value(),
+      ) as _i6.Future<void>);
 
   @override
-  _i5.Future<_i2.Runner?> getRunnerByBib(String? bibNumber) =>
-      (super.noSuchMethod(
-            Invocation.method(#getRunnerByBib, [bibNumber]),
-            returnValue: _i5.Future<_i2.Runner?>.value(),
-          )
-          as _i5.Future<_i2.Runner?>);
-
-  @override
-  _i5.Future<int> createRunner(_i2.Runner? runner) =>
-      (super.noSuchMethod(
-            Invocation.method(#createRunner, [runner]),
-            returnValue: _i5.Future<int>.value(0),
-          )
-          as _i5.Future<int>);
-
-  @override
-  _i5.Future<void> addRunnerToTeam(int? teamId, int? runnerId) =>
-      (super.noSuchMethod(
-            Invocation.method(#addRunnerToTeam, [teamId, runnerId]),
-            returnValue: _i5.Future<void>.value(),
-            returnValueForMissingStub: _i5.Future<void>.value(),
-          )
-          as _i5.Future<void>);
-
-  @override
-  _i5.Future<List<_i2.Team>> getOtherTeams() =>
-      (super.noSuchMethod(
-            Invocation.method(#getOtherTeams, []),
-            returnValue: _i5.Future<List<_i2.Team>>.value(<_i2.Team>[]),
-          )
-          as _i5.Future<List<_i2.Team>>);
+  _i6.Future<List<_i3.Team>> getOtherTeams() => (super.noSuchMethod(
+        Invocation.method(
+          #getOtherTeams,
+          [],
+        ),
+        returnValue: _i6.Future<List<_i3.Team>>.value(<_i3.Team>[]),
+      ) as _i6.Future<List<_i3.Team>>);
 
   @override
   void invalidateCache() => super.noSuchMethod(
-    Invocation.method(#invalidateCache, []),
-    returnValueForMissingStub: null,
-  );
+        Invocation.method(
+          #invalidateCache,
+          [],
+        ),
+        returnValueForMissingStub: null,
+      );
 
   @override
-  void addListener(_i12.VoidCallback? listener) => super.noSuchMethod(
-    Invocation.method(#addListener, [listener]),
-    returnValueForMissingStub: null,
-  );
+  void addListener(_i11.VoidCallback? listener) => super.noSuchMethod(
+        Invocation.method(
+          #addListener,
+          [listener],
+        ),
+        returnValueForMissingStub: null,
+      );
 
   @override
-  void removeListener(_i12.VoidCallback? listener) => super.noSuchMethod(
-    Invocation.method(#removeListener, [listener]),
-    returnValueForMissingStub: null,
-  );
+  void removeListener(_i11.VoidCallback? listener) => super.noSuchMethod(
+        Invocation.method(
+          #removeListener,
+          [listener],
+        ),
+        returnValueForMissingStub: null,
+      );
 
   @override
   void dispose() => super.noSuchMethod(
-    Invocation.method(#dispose, []),
-    returnValueForMissingStub: null,
-  );
+        Invocation.method(
+          #dispose,
+          [],
+        ),
+        returnValueForMissingStub: null,
+      );
 
   @override
   void notifyListeners() => super.noSuchMethod(
-    Invocation.method(#notifyListeners, []),
-    returnValueForMissingStub: null,
-  );
+        Invocation.method(
+          #notifyListeners,
+          [],
+        ),
+        returnValueForMissingStub: null,
+      );
 }

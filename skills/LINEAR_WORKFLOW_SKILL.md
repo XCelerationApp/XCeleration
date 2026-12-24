@@ -7,47 +7,44 @@ description: >
 
 # Linear Workflow
 
+Keep it simple. The most important rule is: **mark issues Done when work is complete.**
+
 Read this file fully before taking any action on a Linear issue.
 
 ---
 
 ## Tools
 
-Use the `mcp__linear__*` tools (e.g. `mcp__linear__get_issue`, `mcp__linear__save_issue`). Always search before creating.
-
----
-
-## The Agent's Role
-
-The agent reads the issue, implements the work, commits, pushes, and updates the PR description. That's it.
-
-**The agent never marks issues Done.** That is the user's step, triggered via `/done` after reviewing the work.
+Use the `mcp__linear__*` tools (e.g. `mcp__linear__get_issue`, `mcp__linear__save_issue`,
+`mcp__linear__create_comment`). Always search before creating.
 
 ---
 
 ## When to Act on Linear
 
-- A Linear issue ID is mentioned → read the issue fully before starting any work
+- A Linear issue ID is mentioned (e.g. XCE-123) → reference it in your work
 - The user asks to create an issue → follow the creation rules below
+- Work on a task is finished → mark the issue Done
 - A significant unexpected blocker is hit → add a comment before stopping
 
-The only status changes the agent makes are:
-
-- **In Progress** — set this when starting work on an issue
-- **Done** is always the user's step via `/done`
-
-Do not move issues to In Review or any other status.
+For trivial tasks, don't move through every status. A small fix doesn't need
+In Progress → In Review → Done. Just mark it Done when it's done.
 
 ---
 
-## Starting Work on an Issue
+## Marking Issues Done
 
-Read the issue carefully using `mcp__linear__get_issue`. Then immediately mark it **In Progress** using `mcp__linear__save_issue` (set the status to "In Progress"). Check whether it has a parent issue.
+This is the most important step and the easiest to forget.
 
-- **If it has a parent** — it is a subissue. The worktree already exists for the parent. Work within the current worktree; do not create a new one.
-- **If it has no parent** — it is a top-level issue. The worktree was created by `start_issue.py` and the branch name is the issue ID.
+Done means:
 
-Look for the `**Developer Comments:**` section before deciding on an approach. If there are notes asking for clarification, ask the user before proceeding.
+- Code committed and pushed to the feature branch
+- Tests passing
+- No known regressions
+- The user has not flagged unresolved concerns
+
+For multi-phase issues, merging is not required — committed and pushed is sufficient.
+Mark Done as soon as the acceptance criteria are met, even if the branch is not yet merged.
 
 ---
 
@@ -55,13 +52,16 @@ Look for the `**Developer Comments:**` section before deciding on an approach. I
 
 One meaningful change → one issue.
 
-Do not split small, tightly related work into multiple issues, and do not create follow-up issues unless the work is truly separate. If it's covered by the same acceptance criteria, keep it in the same issue.
+Do not split small, tightly related work into multiple issues, and do not create
+follow-up issues unless the work is truly separate. If it's covered by the same
+acceptance criteria, keep it in the same issue.
 
 ---
 
 ## Creating Issues
 
-Only create an issue if one clearly doesn't exist yet. **Search first.**
+Only create an issue if one clearly doesn't exist yet. **Search first.** If it's
+unclear whether an issue already exists, ask before creating.
 
 ### Title
 
@@ -72,6 +72,7 @@ Only create an issue if one clearly doesn't exist yet. **Search first.**
 ### Description
 
 ```markdown
+
 **What:** [one sentence on what this is]
 
 **Why:** [why it's needed]
@@ -128,15 +129,27 @@ Use subissues when a large or complex problem requires multiple distinct steps o
 
 ### Completing Subissues
 
-All subissues share the parent's worktree and branch. When finished with a subissue, push the commits and update the PR description as normal, then remind the user to run `/done XCE-101` (with the subissue ID) to mark it Done. The worktree stays open.
+- Mark each subissue Done as its work is finished (same Done criteria as above)
+- Once **all** subissues are marked Done, mark the parent issue Done as well
+- Do not mark the parent Done while any subissue is still open
 
-Once the user has marked all subissues Done, they run `/done` (no argument, or with the parent issue ID) to mark the parent Done and close the worktree.
+---
+
+## Acting on Issues
+
+### Before working with a Linear issue
+
+Read the issue carefully and in-depth. Especially look for the `**Developer Comments:**` section and read any notes before deciding on an approach. If the notes say to ask the user for clarification, be sure to do this when instructed.
+
+### Working on the Issue
+
+Use skills/REFACTORING_SKILL.md to refactor the code as described in the issue.
 
 ---
 
 ## What Not to Do
 
 - Don't create issues for things already in scope of the current issue
-- Don't move issues to In Review or any other status — only In Progress (on start) is the agent's to set
+- Don't move issues through every status for simple tasks
 - Don't post comments just to say work is in progress
-- Don't mark any issue Done — that is always the user's step via `/done`
+- Don't mark Done if tests are failing

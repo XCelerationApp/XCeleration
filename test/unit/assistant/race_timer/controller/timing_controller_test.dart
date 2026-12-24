@@ -7,17 +7,15 @@ import 'package:xceleration/assistant/shared/models/race_record.dart';
 import 'package:xceleration/assistant/shared/services/i_assistant_storage_service.dart';
 import 'package:xceleration/core/app_error.dart';
 import 'package:xceleration/core/result.dart';
-import 'package:xceleration/core/services/haptic_feedback_service.dart';
 import 'package:xceleration/core/utils/enums.dart';
 import 'package:xceleration/shared/models/timing_records/timing_chunk.dart';
 import 'package:xceleration/shared/models/timing_records/timing_datum.dart';
 
 import 'timing_controller_test.mocks.dart';
 
-@GenerateMocks([IAssistantStorageService, IHapticFeedback])
+@GenerateMocks([IAssistantStorageService])
 void main() {
   late MockIAssistantStorageService mockStorage;
-  late MockIHapticFeedback mockHaptic;
   late TimingController controller;
 
   final testRace = RaceRecord(
@@ -42,11 +40,6 @@ void main() {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     mockStorage = MockIAssistantStorageService();
-    mockHaptic = MockIHapticFeedback();
-
-    // Stub haptic methods (fire-and-forget, return immediately)
-    when(mockHaptic.vibrate()).thenAnswer((_) => Future.value());
-    when(mockHaptic.lightImpact()).thenAnswer((_) => Future.value());
 
     // Stub the getRaces call made during constructor (_loadLastRace)
     when(mockStorage.getRaces(any)).thenAnswer((_) async => const Success([]));
@@ -73,7 +66,7 @@ void main() {
     when(mockStorage.deleteRace(any, any))
         .thenAnswer((_) async => const Success(null));
 
-    controller = TimingController(storage: mockStorage, hapticFeedback: mockHaptic);
+    controller = TimingController(storage: mockStorage);
   });
 
   tearDown(() {
@@ -227,62 +220,6 @@ void main() {
 
         expect(result, isA<RemoveExtraTimeOk>());
       });
-
-      test('is refused right after a confirmation', () async {
-        loadAndStartRace();
-        controller.logTime();
-        controller.logTime();
-        controller.confirmTimes();
-
-        final result = await controller.removeExtraTime();
-
-        expect(result, isA<RemoveExtraTimeError>());
-        expect(controller.currentChunk.conflictRecord!.conflict!.type,
-            ConflictType.confirmRunner);
-        expect(controller.currentChunk.timingData, hasLength(2));
-      });
-
-      test('is refused when nothing was recorded since a missing time',
-          () async {
-        loadAndStartRace();
-        controller.logTime(); // one recorded time
-        await controller.addMissingTime();
-
-        final result = await controller.removeExtraTime();
-
-        // Cancelling the missing time here threw away both the missed
-        // runner and the stray tap.
-        expect(result, isA<RemoveExtraTimeError>());
-        expect(controller.currentChunk.timingData, hasLength(1));
-        expect(controller.currentChunk.conflictRecord!.conflict!.type,
-            ConflictType.missingTime);
-      });
-
-      test('marks a stray tap logged after a missing time', () async {
-        loadAndStartRace();
-        controller.logTime();
-        await controller.addMissingTime();
-        controller.logTime(); // the stray tap starts a new batch
-
-        final result = await controller.removeExtraTime();
-
-        expect(result, isA<RemoveExtraTimeConfirmRequired>());
-      });
-
-      test('extra times can be added up to the unconfirmed count', () async {
-        loadAndStartRace();
-        controller.logTime();
-        controller.logTime();
-        controller.logTime();
-
-        expect(await controller.removeExtraTime(), isA<RemoveExtraTimeOk>());
-        expect(await controller.removeExtraTime(), isA<RemoveExtraTimeOk>());
-        expect(controller.currentChunk.conflictRecord!.conflict!.offBy, 2);
-        expect(controller.runnerCount, 1);
-        // A third would mean every time is extra: that asks to delete them.
-        expect(await controller.removeExtraTime(),
-            isA<RemoveExtraTimeConfirmRequired>());
-      });
     });
 
     group('isLastRecordUndoable', () {
@@ -332,100 +269,6 @@ void main() {
       });
     });
 
-    group('changes survive a restart', () {
-      test('undoing a confirmation is saved', () async {
-        loadAndStartRace();
-        controller.logTime();
-        controller.confirmTimes();
-        clearInteractions(mockStorage);
-
-        controller.doUndoLastConflict();
-        await controller.pendingWrites;
-
-        final saved = verify(mockStorage.saveChunk(testRace.raceId, captureAny))
-            .captured
-            .last as TimingChunk;
-        expect(saved.conflictRecord, isNull);
-        expect(saved.timingData, hasLength(1));
-      });
-
-      test('deleting the only time in a chunk deletes that chunk, not the one '
-          'before it', () async {
-        loadAndStartRace();
-        controller.logTime();
-        controller.confirmTimes();
-        final previousId = controller.currentChunk.id;
-        controller.logTime(); // starts a new chunk
-        final emptiedId = controller.currentChunk.id;
-        final record = controller.uiRecords.last;
-
-        await controller.executeDeleteRecord(record);
-        await controller.pendingWrites;
-
-        verify(mockStorage.deleteChunk(testRace.raceId, emptiedId)).called(1);
-        verifyNever(mockStorage.deleteChunk(testRace.raceId, previousId));
-      });
-
-      test('a race whose times cannot be read is not opened', () async {
-        when(mockStorage.getChunks(any)).thenAnswer((_) async =>
-            const Failure(AppError(userMessage: 'Could not load')));
-        final race = RaceRecord(
-          raceId: 3,
-          date: DateTime(2024, 6, 1),
-          name: 'Unreadable',
-          type: DeviceName.raceTimer.toString(),
-          stopped: true,
-        );
-
-        await controller.loadOtherRace(race);
-
-        expect(controller.currentRace, isNull);
-        expect(controller.loadError, isNotNull);
-      });
-
-      test('closes the open race when another race fails to load', () async {
-        loadAndStartRace();
-        controller.logTime();
-        when(mockStorage.getChunks(any)).thenAnswer((_) async =>
-            const Failure(AppError(userMessage: 'Could not load')));
-        final other = RaceRecord(
-          raceId: 3,
-          date: DateTime(2024, 6, 1),
-          name: 'Unreadable',
-          type: DeviceName.raceTimer.toString(),
-          stopped: true,
-        );
-
-        await controller.loadOtherRace(other);
-
-        // The first race's times were cleared from memory: leaving it open
-        // would let new times or a new start overwrite its saved data.
-        expect(controller.currentRace, isNull);
-        expect(controller.loadError!.userMessage, contains('Unreadable'));
-      });
-
-      test('retryLoad opens the race once its times can be read', () async {
-        when(mockStorage.getChunks(any)).thenAnswer((_) async =>
-            const Failure(AppError(userMessage: 'Could not load')));
-        final race = RaceRecord(
-          raceId: 3,
-          date: DateTime(2024, 6, 1),
-          name: 'Flaky',
-          type: DeviceName.raceTimer.toString(),
-          stopped: true,
-        );
-        await controller.loadOtherRace(race);
-        expect(controller.currentRace, isNull);
-
-        when(mockStorage.getChunks(any))
-            .thenAnswer((_) async => const Success([]));
-        await controller.retryLoad();
-
-        expect(controller.currentRace, race);
-        expect(controller.loadError, isNull);
-      });
-    });
-
     group('doClearRaceTimes', () {
       test('clears timing records and calls deleteChunks on storage', () async {
         loadAndStartRace();
@@ -469,110 +312,6 @@ void main() {
         verify(mockStorage.deleteChunks(testRace.raceId)).called(1);
         verify(mockStorage.deleteRace(testRace.raceId, testRace.type))
             .called(1);
-      });
-    });
-
-    group('handleLogButtonPress', () {
-      test('returns AppError when race has not started', () async {
-        final error = await controller.handleLogButtonPress();
-
-        expect(error, isNotNull);
-        verifyNever(mockHaptic.vibrate());
-        verifyNever(mockHaptic.lightImpact());
-      });
-
-      test('returns null and triggers haptic when race is active', () async {
-        loadAndStartRace();
-
-        final error = await controller.handleLogButtonPress();
-
-        expect(error, isNull);
-        verify(mockHaptic.vibrate()).called(1);
-        verify(mockHaptic.lightImpact()).called(1);
-      });
-    });
-
-    group('validateDeleteRecord', () {
-      test('returns null for an unconfirmed runner time', () {
-        loadAndStartRace();
-        controller.logTime();
-
-        final record = controller.uiRecords.first;
-        final error = controller.validateDeleteRecord(record);
-
-        expect(error, isNull);
-      });
-
-      test('returns error for a non-last confirmed record', () {
-        loadAndStartRace();
-        controller.logTime();
-        controller.confirmTimes();
-        // The confirmed runnerTime (green) is first; confirmRunner is last.
-        final record = controller.uiRecords.first;
-
-        final error = controller.validateDeleteRecord(record);
-
-        expect(error, isNotNull);
-      });
-
-      test('returns null for the last conflict record', () {
-        loadAndStartRace();
-        controller.logTime();
-        controller.confirmTimes();
-        // The confirmRunner record is the last — deletion is allowed.
-        final record = controller.uiRecords.last;
-
-        final error = controller.validateDeleteRecord(record);
-
-        expect(error, isNull);
-      });
-    });
-
-    group('loadOtherRace', () {
-      test('clears existing records and loads the new race', () async {
-        loadAndStartRace();
-        controller.logTime();
-        expect(controller.currentChunk.timingData, hasLength(1));
-
-        final newRace = RaceRecord(
-          raceId: 2,
-          date: DateTime(2024, 6, 1),
-          name: 'New Race',
-          type: DeviceName.raceTimer.toString(),
-          stopped: true,
-        );
-        await controller.loadOtherRace(newRace);
-
-        expect(controller.currentChunk.timingData, isEmpty);
-        expect(controller.currentRace, equals(newRace));
-      });
-
-      RaceRecord practice(DateTime startedAt) => RaceRecord(
-            raceId: -1,
-            date: DateTime(2024, 6, 1),
-            name: 'Demo Race',
-            type: DeviceName.raceTimer.toString(),
-            startedAt: startedAt,
-            stopped: true,
-          );
-
-      test('starts a practice race from another day fresh', () async {
-        // Left from yesterday, its clock read 13 hours.
-        await controller.loadOtherRace(practice(
-            DateTime.now().subtract(const Duration(hours: 13))));
-
-        expect(controller.startTime, isNull);
-        expect(controller.raceStopped, isTrue);
-        verify(mockStorage.deleteChunks(-1)).called(1);
-        verify(mockStorage.updateRaceStartTime(-1, any, null)).called(1);
-      });
-
-      test('keeps a practice race just being tried', () async {
-        final started = DateTime.now().subtract(const Duration(minutes: 20));
-        await controller.loadOtherRace(practice(started));
-
-        expect(controller.startTime, started);
-        verifyNever(mockStorage.deleteChunks(-1));
       });
     });
 

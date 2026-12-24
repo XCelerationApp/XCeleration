@@ -76,40 +76,13 @@ class InstructionsBanner extends StatelessWidget {
   static String _getInstructions(Role role) {
     switch (role) {
       case Role.bibRecorder:
-        return 'You record each runner\'s bib number as they finish, in the '
-            'order they cross the line: hold the button and say it, or type '
-            'it.\n\nBefore the race, tap Get Race from Results Manager so '
-            'your list knows the runners. When there is a break in '
-            'the runners, tell the Timer how many bibs you have.\n\nIf a '
-            'written list of finishers is being kept, check your count '
-            'against it at each break: swipe a bib right to insert a missed '
-            'runner above it, or left to delete one, until they match, so a '
-            'slip doesn\'t throw off every place after it.';
+        return 'You record runners bib numbers during the race after they have passed the finish line.\n\nBefore the race begins, you will need the Coach to share the runners with you.';
       case Role.timer:
-        return 'You time the race. Tap Start when the gun goes, and Log as '
-            'each runner crosses the finish line. Missed the gun by a few '
-            'seconds? That is fine: once the race has started, choose Started '
-            'Early or Late? from the menu.\n\nWhen there is a break '
-            'in the runners, compare your count with the Bib Recorder\'s. If '
-            'they are the same, tap Counts match. If not, tap Counts differ? '
-            'and choose what happened.\n\nTapped twice by mistake and know '
-            'which tap it was? Swipe that time left to delete it. Use Counts '
-            'differ? only when you don\'t know which time is wrong.';
+        return 'You time the race. Click start when the race begins, and log times when runners cross the finish line.\n\nWhen there is a break in the runners, check with the Bib Recorder to check that your records are the same number. Adjust if needed.';
       case Role.coach:
-        return 'Each race has three steps, shown at the top of it:\n\n'
-            '1. Set up: tap + to create the race, then add its teams and '
-            'runners.\n'
-            '2. Send to volunteers: on race day, send the race to the Timer '
-            'and Bib Recorder phones.\n'
-            '3. Collect results: after the race, collect their times and '
-            'bibs, sort out anything that doesn\'t match, and save.\n\n'
-            'Then tap Share Results on the Results tab: as text, a Google '
-            'Sheet or a PDF, or to spectators nearby.';
+        return 'You create and manage the races. You will oversee your assistants and will compile and share the race results.';
       case Role.spectator:
-        return 'You see the results of races shared with you.\n\n'
-            'Tap Receive Race, then choose Results Manager. On the Results Manager\'s '
-            'phone, they tap Share Results, then Send to Spectators. You can '
-            'also get a race from another spectator who already has it.';
+        return 'As a spectator, you can connect with a nearby coach to load races and view the results.';
     }
   }
 }

@@ -1,14 +1,4 @@
-import 'package:xceleration/core/utils/sync_timestamp.dart';
-
-/// Coach-side runner entity stored in the Coach SQLite database.
-///
-/// **Why this differs from [lib/assistant/shared/models/runner.dart]:**
-/// This model is the canonical sync-tracked record: it carries `uuid` for
-/// Supabase replication, `isDirty` for offline-first change tracking, and
-/// `int grade` (9–12 validated). The Assistant Runner is a session-scoped
-/// display model that lives in a separate database, adds `teamColor` and
-/// `teamAbbreviation` resolved at load time, and uses `String grade` to match
-/// the P2P bib-datum encoding. The two must not be merged.
+/// Represents a runner in the racing application
 class Runner {
   final int? runnerId;
   final String? uuid;
@@ -57,7 +47,7 @@ class Runner {
       'bib_number': bibNumber,
       'grade': grade,
       'created_at': createdAt?.toIso8601String(),
-      'updated_at': SyncTimestamp.now(),
+      'updated_at': DateTime.now().toIso8601String(),
       'deleted_at': deletedAt?.toIso8601String(),
       'is_dirty': isDirty,
     };

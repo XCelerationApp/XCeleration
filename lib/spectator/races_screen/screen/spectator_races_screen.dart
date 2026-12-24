@@ -1,16 +1,11 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:xceleration/core/services/connectivity_sync_service.dart';
-import 'package:xceleration/core/components/app_header.dart';
+import 'package:xceleration/shared/role_bar/role_bar.dart';
 import 'package:xceleration/shared/role_bar/models/role_enums.dart'
     as role_enums;
-import 'package:xceleration/shared/role_bar/widgets/role_selector_sheet.dart';
-import 'package:xceleration/shared/settings_screen.dart';
 import 'package:xceleration/core/services/tutorial_manager.dart';
 import 'package:xceleration/spectator/receive_race/screen/receive_race_screen.dart';
 import 'package:xceleration/core/utils/sheet_utils.dart';
-import 'package:xceleration/core/services/service_locator.dart';
 import 'package:xceleration/spectator/services/spectator_storage_service.dart';
 import 'package:xceleration/core/utils/race_share_decoder.dart';
 import 'package:xceleration/core/result.dart';
@@ -18,12 +13,8 @@ import 'package:xceleration/core/utils/logger.dart';
 import 'package:xceleration/core/components/dialog_utils.dart';
 import 'package:xceleration/spectator/races_screen/widgets/spectator_race_card.dart';
 import 'package:xceleration/core/services/device_connection_service.dart';
-import 'package:xceleration/core/services/nearby_connections.dart';
 import 'package:xceleration/core/utils/enums.dart';
-import 'package:xceleration/core/utils/connection_utils.dart';
-import 'package:xceleration/core/utils/data_protocol.dart';
 import 'package:xceleration/core/components/connection_components.dart';
-import 'package:xceleration/core/connection/controller/wireless_connection_controller.dart';
 import 'package:xceleration/shared/services/race_results_service.dart';
 import 'package:xceleration/coach/race_results/widgets/team_results_widget.dart';
 import 'package:xceleration/coach/race_results/widgets/individual_results_widget.dart';
@@ -38,28 +29,25 @@ class SpectatorRacesScreen extends StatefulWidget {
 }
 
 class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
-  final TutorialManager _tutorialManager = TutorialManager();
   List<Map<String, dynamic>> _savedRaces = [];
   bool _isLoading = true;
-  late final ConnectivitySyncService _connectivitySync;
 
   @override
   void initState() {
     super.initState();
-    _connectivitySync = context.read<ConnectivitySyncService>();
-    _connectivitySync.start();
+    ConnectivitySyncService.instance.start();
     _loadSavedRaces();
   }
 
   @override
   void dispose() {
-    _connectivitySync.stop();
+    ConnectivitySyncService.instance.stop();
     super.dispose();
   }
 
   Future<void> _loadSavedRaces() async {
     try {
-      final races = await ServiceLocator.get<SpectatorStorageService>().getAllRaces();
+      final races = await SpectatorStorageService.instance.getAllRaces();
       if (mounted) {
         setState(() {
           _savedRaces = races;
@@ -77,20 +65,9 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
   }
 
   Future<void> _viewRace(Map<String, dynamic> race) async {
-    final raceId = race['id'] as int;
-    final fullRace = await ServiceLocator.get<SpectatorStorageService>().getRace(raceId);
-    final encodedPayload = fullRace?['encoded_payload'] as String?;
-    if (encodedPayload == null) {
-      if (mounted) {
-        DialogUtils.showErrorDialog(context,
-            message: 'Could not load race data.');
-      }
-      return;
-    }
-    final result =
-        await compute(RaceShareDecoder.decodeWithRaw, encodedPayload);
+    final encodedPayload = race['encoded_payload'] as String;
+    final result = RaceShareDecoder.decodeWithRaw(encodedPayload);
 
-    if (!mounted) return;
     switch (result) {
       case Failure(:final error):
         Logger.e('[SpectatorRacesScreen._viewRace] ${error.originalException}');
@@ -118,16 +95,7 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
 
   Future<void> _shareRace(Map<String, dynamic> race) async {
     try {
-      final raceId = race['id'] as int;
-      final fullRace = await ServiceLocator.get<SpectatorStorageService>().getRace(raceId);
-      final encodedPayload = fullRace?['encoded_payload'] as String?;
-      if (encodedPayload == null) {
-        if (mounted) {
-          DialogUtils.showErrorDialog(context,
-              message: 'Could not load race data.');
-        }
-        return;
-      }
+      final encodedPayload = race['encoded_payload'] as String;
       final raceName = race['race_name'] as String? ?? 'Race';
 
       if (!mounted) return;
@@ -143,25 +111,13 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
         context: context,
         title: 'Share "$raceName"',
         body: WirelessConnectionWidget(
-          controller: () {
-            final svc = DeviceConnectionService(
-              devices,
-              'wirelessconn',
-              getDeviceWireName(devices.currentDeviceName),
-              devices.currentDeviceType,
-              NearbyConnections(),
-            );
-            return WirelessConnectionController(
-              deviceConnectionService: svc,
-              protocol: Protocol(deviceConnectionService: svc),
-              devices: devices,
-              callback: () {
-                if (context.mounted) {
-                  Navigator.of(context).pop();
-                }
-              },
-            );
-          }(),
+          devices: devices,
+          callback: () {
+            // Share complete callback
+            if (context.mounted) {
+              Navigator.of(context).pop();
+            }
+          },
         ),
       );
     } catch (e) {
@@ -173,18 +129,27 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
   }
 
   Future<void> _deleteRace(int raceId, String raceName) async {
-    final confirmed = await DialogUtils.showConfirmationDialog(
-      context,
-      title: 'Delete Race?',
-      content: 'This deletes "$raceName" from this phone.',
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-      destructive: true,
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Race'),
+        content: Text('Are you sure you want to delete "$raceName"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
     );
 
     if (confirmed == true) {
       try {
-        await ServiceLocator.get<SpectatorStorageService>().deleteRace(raceId);
+        await SpectatorStorageService.instance.deleteRace(raceId);
         _loadSavedRaces();
       } catch (e) {
         Logger.e('Failed to delete race: $e');
@@ -199,25 +164,15 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Column(
-        children: [
-          AppHeader(
-            title: 'Spectator',
-            currentRole: role_enums.Role.spectator,
-            tutorialManager: _tutorialManager,
-            onRoleTap: () => RoleSelectorSheet.showRoleSelection(
-                context, role_enums.Role.spectator),
-            onSettingsTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => SettingsScreen(
-                  currentRole: role_enums.Role.spectator.toValueString(),
-                ),
-              ),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(24.0, 0, 24.0, 24.0),
+        child: Column(
+          children: [
+            RoleBar(
+              currentRole: role_enums.Role.spectator,
+              tutorialManager: TutorialManager(),
             ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24.0, 0, 24.0, 24.0),
+            Expanded(
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
                   : _savedRaces.isEmpty
@@ -238,7 +193,7 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
                                 ),
                                 SizedBox(height: 8),
                                 Text(
-                                  'Tap Receive Race to get a race from a nearby Results Manager or spectator.',
+                                  'Tap Receive Race to get a race from a nearby coach or spectator.',
                                   style: TextStyle(
                                       fontSize: 14, color: Colors.black54),
                                   textAlign: TextAlign.center,
@@ -249,31 +204,36 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
                         )
                       : RefreshIndicator(
                           onRefresh: _loadSavedRaces,
-                          child: ListView.builder(
+                          child: SingleChildScrollView(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding:
-                                const EdgeInsets.symmetric(vertical: 16.0),
-                            itemCount: _savedRaces.length,
-                            itemBuilder: (context, index) {
-                              final race = _savedRaces[index];
-                              final raceName =
-                                  race['race_name'] as String? ??
-                                      'Unnamed Race';
-                              final raceId = race['id'] as int;
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 16.0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ..._savedRaces.map((race) {
+                                    final raceName =
+                                        race['race_name'] as String? ??
+                                            'Unnamed Race';
+                                    final raceId = race['id'] as int;
 
-                              return SpectatorRaceCard(
-                                race: race,
-                                onTap: () => _viewRace(race),
-                                onShare: () => _shareRace(race),
-                                onDelete: () =>
-                                    _deleteRace(raceId, raceName),
-                              );
-                            },
+                                    return SpectatorRaceCard(
+                                      race: race,
+                                      onTap: () => _viewRace(race),
+                                      onShare: () => _shareRace(race),
+                                      onDelete: () =>
+                                          _deleteRace(raceId, raceName),
+                                    );
+                                  }),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'receive_race',
@@ -307,13 +267,13 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
                               color: AppColors.primaryColor),
                         ),
                         title: const Text(
-                          'Results Manager',
+                          'Coach',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             fontSize: 16,
                           ),
                         ),
-                        subtitle: const Text('Receive race from the Results Manager'),
+                        subtitle: const Text('Receive race from a coach'),
                         onTap: () => Navigator.of(context).pop(false),
                       ),
                       Divider(height: 1, color: Colors.grey.shade200),

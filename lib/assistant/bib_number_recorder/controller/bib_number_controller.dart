@@ -1,96 +1,44 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:xceleration/core/utils/encode_utils.dart';
 import 'package:xceleration/core/utils/enums.dart' hide RunnerRecordFlags;
 import '../../../core/components/dialog_utils.dart';
-import '../../../core/services/i_post_frame_scheduler.dart';
-import '../../../core/services/text_input_factory.dart';
 import '../../../core/services/tutorial_manager.dart';
+import '../../../shared/role_bar/models/role_enums.dart' as role_enums;
+import '../../../shared/role_bar/role_bar.dart';
 import '../../../core/utils/logger.dart';
 import '../../../core/utils/sheet_utils.dart';
 import '../../../core/components/device_connection_widget.dart';
-import '../../../core/services/i_device_connection_factory.dart';
+import '../../../core/services/device_connection_service.dart';
+import '../../../core/utils/decode_utils.dart';
 import 'package:xceleration/shared/models/timing_records/bib_datum.dart';
-import '../model/bib_datum_record.dart';
+import '../model/bib_record.dart';
 import '../../shared/models/race_record.dart';
-import '../../shared/services/i_demo_race_generator.dart';
-import '../../shared/utils/race_to_reopen.dart';
+import '../../shared/services/assistant_storage_service.dart';
 import '../../shared/models/bib_record.dart' as db_models;
 import '../../shared/models/runner.dart' as db_models;
 import 'package:xceleration/core/result.dart';
 import '../../shared/widgets/other_races_sheet.dart';
-import '../../shared/services/race_copy.dart';
-import '../../shared/services/assistant_export_service.dart';
-import '../widgets/runners_loaded_sheet.dart';
-import '../../shared/services/received_race_resolver.dart';
-import '../services/race_from_coach.dart';
-import '../../shared/widgets/race_already_here_dialog.dart';
-import 'bib_number_data_controller.dart';
-
-sealed class ShareDataResult {}
-
-final class ShareDataDemoRace extends ShareDataResult {}
-
-final class ShareDataHasDuplicates extends ShareDataResult {
-  final List<String> duplicates;
-  final bool hasUnknown;
-  final String encodedData;
-  ShareDataHasDuplicates({
-    required this.duplicates,
-    required this.hasUnknown,
-    required this.encodedData,
-  });
-}
-
-final class ShareDataHasUnknown extends ShareDataResult {
-  final String encodedData;
-  ShareDataHasUnknown({required this.encodedData});
-}
-
-final class ShareDataReady extends ShareDataResult {
-  final String encodedData;
-  ShareDataReady({required this.encodedData});
-}
+import '../../shared/services/demo_race_generator.dart';
 
 class BibNumberController extends BibNumberDataController {
+  final BuildContext context;
   late final ScrollController scrollController;
   late final List<BibDatum> runners;
-
-  // O(1) bib → runner lookup, rebuilt whenever runners list is populated or cleared
-  final Map<String, BibDatum> _runnersByBib = {};
-
-  final TutorialManager tutorialManager;
-  final IDemoRaceGenerator _demoRaceGenerator;
-  final IDeviceConnectionFactory _deviceConnectionFactory;
-  final IPostFrameScheduler _scheduler;
 
   // Debounce timer for validations
   Timer? _debounceTimer;
 
-  /// The row whose check [_debounceTimer] is waiting to run, if any.
-  int? _pendingCheckIndex;
-
-  // Flag to notify screen that runners were just loaded (screen shows the sheet)
-  bool _runnersJustLoaded = false;
-  bool get runnersJustLoaded => _runnersJustLoaded;
-
-  void clearRunnersJustLoaded() {
-    _runnersJustLoaded = false;
-  }
-
   BibNumberController({
-    required super.storage,
-    super.textInputFactory = const TextInputFactory(),
-    required this.tutorialManager,
-    required IDemoRaceGenerator demoRaceGenerator,
-    required IDeviceConnectionFactory deviceConnectionFactory,
-    required IPostFrameScheduler scheduler,
-  })  : _demoRaceGenerator = demoRaceGenerator,
-        _deviceConnectionFactory = deviceConnectionFactory,
-        _scheduler = scheduler {
+    required this.context,
+  }) {
     runners = [];
     scrollController = ScrollController();
-    _loadLastRace();
+    _loadLastRace(); // Load race immediately like timing controller
+    init(context);
   }
+
+  final tutorialManager = TutorialManager();
 
   set raceStopped(bool value) {
     if (raceStopped == value) {
@@ -105,9 +53,9 @@ class BibNumberController extends BibNumberDataController {
     for (var node in focusNodes) {
       node.unfocus();
     }
-    if (bibRecords.isNotEmpty) {
-      if (bibRecords.last.bib.isEmpty) {
-        removeLastBibRecordSilent();
+    if (_bibRecords.isNotEmpty) {
+      if (_bibRecords.last.bib.isEmpty) {
+        _bibRecords.removeLast();
       }
     }
     notifyListeners();
@@ -121,40 +69,30 @@ class BibNumberController extends BibNumberDataController {
     setRaceStopped(value);
   }
 
-  bool isCurrentRaceDemoRace() {
-    if (currentRace == null) return false;
-    return _demoRaceGenerator.isDemoRace(currentRace!);
-  }
-
   void setupTutorials() {
     tutorialManager
         .startTutorial(['race_header_tutorial', 'role_bar_tutorial']);
   }
 
-  /// True until the race to reopen has loaded. Without it the screen said
-  /// "No race yet" for a few seconds before the race appeared.
-  bool get loadingRace => _loadingRace;
-  bool _loadingRace = true;
+  void init(BuildContext context) async {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      RoleBar.showInstructionsSheet(context, role_enums.Role.bibRecorder)
+          .then((_) {
+        if (context.mounted) {
+          setupTutorials();
+        }
+      });
+    });
+  }
 
   Future<void> _loadLastRace() async {
-    try {
-      // Ensure demo race exists if no races are present
-      await _demoRaceGenerator.ensureDemoRaceExists(
-          DeviceName.bibRecorder.toString());
+    // Ensure demo race exists if no races are present
+    await DemoRaceGenerator.ensureDemoRaceExists(
+        DeviceName.bibRecorder.toString());
 
-      final result = await storage.getRaces(DeviceName.bibRecorder.toString());
-      if (result case Success(:final value)) {
-        // A race the coach on this phone just handed over opens first.
-        final handed = RaceHandedOver.bibRecorderRaceId;
-        RaceHandedOver.bibRecorderRaceId = null;
-        final race = value.where((r) => r.raceId == handed).firstOrNull ??
-            raceToReopen(value);
-        if (race != null) await _loadRace(race);
-      }
-    } finally {
-      _loadingRace = false;
-      // The screen may have closed while the race loaded.
-      if (!_disposed) notifyListeners();
+    final result = await storage.getRaces(DeviceName.bibRecorder.toString());
+    if (result case Success(:final value) when value.isNotEmpty) {
+      await _loadRace(value.last);
     }
   }
 
@@ -177,18 +115,15 @@ class BibNumberController extends BibNumberDataController {
 
       // Clear existing runners and populate with loaded data
       runners.clear();
-      _runnersByBib.clear();
       for (final runner in dbRunners) {
         // Convert database Runner to BibDatum
-        final datum = BibDatum(
+        runners.add(BibDatum(
           bib: runner.bibNumber,
           name: runner.name,
           teamAbbreviation: runner.teamAbbreviation,
           grade: runner.grade,
           teamColor: runner.teamColor,
-        );
-        runners.add(datum);
-        _runnersByBib[datum.bib] = datum;
+        ));
       }
     } catch (e) {
       Logger.e('Failed to load runners from database: $e');
@@ -213,12 +148,12 @@ class BibNumberController extends BibNumberDataController {
           return;
       }
 
-      // Clear existing records silently — the single notifyListeners() at the
-      // end of _loadRace / _loadRaceWithRunners covers the full-load update.
-      clearBibRecordsSilent();
+      // Clear existing records
+      clearBibRecords();
 
-      // Convert and validate all records without intermediate notifications.
+      // Convert database records to UI records
       for (final dbRecord in dbBibRecords) {
+        // Create initial bib record
         final bibRecord = BibDatumRecord(
           bib: dbRecord.bibNumber,
           name: '',
@@ -230,10 +165,13 @@ class BibNumberController extends BibNumberDataController {
             duplicateBibNumber: false,
           ),
         );
-        final index = addBibRecordSilent(bibRecord);
-        _validateBibNumberSilent(index, dbRecord.bibNumber);
+
+        // Add the bib record
+        final index = await addBibRecord(bibRecord);
+
+        // Validate it to populate runner info and set flags
+        await validateBibNumber(index, dbRecord.bibNumber);
       }
-      refreshDuplicateFlags();
     } catch (e) {
       Logger.e('Failed to load bib records from database: $e');
     }
@@ -308,10 +246,6 @@ class BibNumberController extends BibNumberDataController {
 
     // Set runners from provided data
     runners.addAll(runnersData);
-    _runnersByBib.clear();
-    for (final r in runnersData) {
-      _runnersByBib[r.bib] = r;
-    }
 
     // Load bib records after runners are set
     await _loadBibRecords();
@@ -319,19 +253,29 @@ class BibNumberController extends BibNumberDataController {
     // Final notification to update UI
     notifyListeners();
 
-    // Notify screen that runners were loaded so it can show the sheet
-    if (runners.isNotEmpty) {
-      _runnersJustLoaded = true;
-      notifyListeners();
+    // Show runners loaded sheet if there are runners
+    if (runners.isNotEmpty && context.mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        showRunnersLoadedSheet(context);
+      });
     }
   }
 
-  /// Completely resets the controller state before loading a new race.
-  /// All mutations are silent; a single [notifyListeners] fires at the end.
+  /// Completely resets the controller state before loading a new race
   void _resetControllerState() {
-    resetStateForLoad(); // clears race, raceStopped, bibRecords silently
+    // Clear current race
+    setCurrentRace(null);
+
+    // Reset race state
+    _raceStopped = true;
+
+    // Clear runners list
     runners.clear();
-    _runnersByBib.clear();
+
+    // Clear all bib records and dispose resources
+    clearBibRecords();
+
+    // Notify listeners of the reset
     notifyListeners();
   }
 
@@ -344,99 +288,92 @@ class BibNumberController extends BibNumberDataController {
     await _loadRace(race);
   }
 
-  Future<Result<void>>? _receiving;
-  String? _receivingData;
-
-  /// Parses [data], saves the race and any runners to storage, then loads
-  /// the race into the controller. Returns [Failure] with a user-readable
-  /// message if parsing or saving fails.
-  ///
-  /// A race already on the phone with bibs recorded, or one sharing its
-  /// number under another name, is settled by [ask]: see
-  /// [resolveReceivedRace]. The same race arriving twice at once (wireless
-  /// and QR code) is handled once, so the volunteer is asked once.
-  Future<Result<void>> processLoadedRaceData(String data,
-      {AskAboutRace? ask}) {
-    if (_receiving != null && _receivingData == data) return _receiving!;
-    _receivingData = data;
-    return _receiving = _processLoadedRaceData(data, ask).whenComplete(() {
-      _receiving = null;
-      _receivingData = null;
-    });
-  }
-
-  Future<Result<void>> _processLoadedRaceData(
-      String data, AskAboutRace? ask) async {
-    final StoredRaceFromCoach stored;
-    switch (await storeRaceFromCoach(storage, data, ask: ask)) {
-      case Failure(:final error):
-        return Failure(error);
-      case Success(:final value):
-        stored = value;
-    }
-    if (stored.runners.isEmpty) {
-      await loadOtherRace(stored.race);
-    } else {
-      clearBibRecords();
-      await _loadRaceWithRunners(stored.race, stored.runners);
-    }
-    return const Success(null);
-  }
-
   Future<void> showLoadRaceSheet(BuildContext context) async {
-    final devices = _deviceConnectionFactory.createDevices(
+    final devices = DeviceConnectionService.createDevices(
       DeviceName.bibRecorder,
       DeviceType.browserDevice,
     );
     sheet(
       context: context,
-      title: 'Get Race from Results Manager',
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(bottom: 16),
-            child: Text(
-              'On the Results Manager\'s phone, open the race and tap Send to '
-              'Volunteers.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 15, color: Color(0xFF606060)),
-            ),
-          ),
-          DeviceConnectionWidget(
-        devices: devices,
+      title: 'Load Race',
+      body: deviceConnectionWidget(
+        context,
+        devices,
         callback: () async {
           final data = devices.coach?.data;
           if (data == null) {
             DialogUtils.showErrorDialog(context,
                 message: 'Race data not received');
-            return false;
+            return;
           }
-          final result = await processLoadedRaceData(
-            data,
-            ask: (here) async => context.mounted
-                ? askAboutRace(context, here, what: 'bibs')
-                : ReceivedRaceChoice.update,
-          );
-          if (result case Failure(:final error)) {
+          late RaceRecord raceRecord;
+          List<BibDatum> runners = [];
+          try {
+            // Split the data - coach sends: raceData---runnerData
+            final parts = data.split('---');
+            if (parts.length == 2) {
+              // Decode race data
+              raceRecord = RaceRecord.fromEncodedString(parts[0],
+                  type: DeviceName.bibRecorder.toString());
+
+              // Decode runner data
+              final runnersResult =
+                  await BibDecodeUtils.decodeEncodedRunners(parts[1]);
+              switch (runnersResult) {
+                case Success(:final value):
+                  runners = value;
+                case Failure(:final error):
+                  Logger.e(
+                      '[BibNumberController.showLoadRaceSheet] ${error.originalException}');
+                  return;
+              }
+            } else {
+              // Fallback: try to decode as race data only
+              raceRecord = RaceRecord.fromEncodedString(data,
+                  type: DeviceName.bibRecorder.toString());
+            }
+          } catch (e) {
+            Logger.e('Error parsing race data: $e');
+            if (context.mounted) {
+              DialogUtils.showErrorDialog(context,
+                  message: 'Failed to parse race data: $e');
+            }
+            return;
+          }
+          final saveResult = await storage.saveNewRace(raceRecord);
+          if (saveResult case Failure(:final error)) {
+            Logger.e(
+                '[BibNumberController.showLoadRaceSheet] ${error.originalException}');
             if (context.mounted) {
               DialogUtils.showErrorDialog(context, message: error.userMessage);
             }
-            return false;
+            return;
           }
-          return true;
+
+          // Save runners to database
+          if (runners.isNotEmpty) {
+            final dbRunners = runners
+                .map((runner) => db_models.Runner(
+                      raceId: raceRecord.raceId,
+                      bibNumber: runner.bib,
+                      name: runner.name,
+                      teamAbbreviation: runner.teamAbbreviation,
+                      grade: runner.grade,
+                      teamColor: runner.teamColor,
+                      createdAt: DateTime.now(),
+                    ))
+                .toList();
+            await storage.saveRunners(raceRecord.raceId, dbRunners);
+          }
+
+          clearBibRecords();
+          _loadRaceWithRunners(raceRecord, runners);
         },
-      ),
-        ],
       ),
     );
   }
 
-  /// Deletes the current race, then opens the one the phone would open on
-  /// starting: another race still on it, or the practice race, made again if
-  /// none is left. It used to leave no race open, with only Get Race from
-  /// Coach on the screen.
+  /// Deletes the current race
   Future<void> deleteCurrentRace() async {
     if (currentRace == null) return;
 
@@ -449,61 +386,221 @@ class BibNumberController extends BibNumberDataController {
     }
     setCurrentRace(null);
     clearBibRecords();
-    // Loading, not "No race yet", while the next race opens.
-    _loadingRace = true;
     notifyListeners();
-    await _loadLastRace();
   }
 
-  void showShareBibNumbersSheet(BuildContext context, String encodedData) {
+  Future<void> showShareBibNumbersPopup(BuildContext context) async {
+    // Prevent sharing demo race
+    if (currentRace != null && DemoRaceGenerator.isDemoRace(currentRace!)) {
+      DialogUtils.showMessageDialog(
+        context,
+        title: 'Demo Race',
+        message:
+            'The demo race is for practice only and cannot be shared. Please load a real race from your coach to share results.',
+      );
+      return;
+    }
+
+    for (var node in focusNodes) {
+      node.unfocus();
+      // Disable focus restoration for this node
+      node.canRequestFocus = false;
+    }
+
+    bool confirmed = await cleanEmptyRecords();
+    if (!confirmed) {
+      restoreFocusability();
+      return;
+    }
+    if (!context.mounted) return;
+
+    confirmed = await checkDuplicateRecords(context);
+    if (!confirmed) {
+      restoreFocusability();
+      return;
+    }
+    if (!context.mounted) return;
+
+    confirmed = await checkUnknownRecords(context);
+    if (!confirmed) {
+      restoreFocusability();
+      return;
+    }
+
+    if (!context.mounted) return;
+    final encodedData = await getEncodedBibData();
+    if (!context.mounted) return;
     sheet(
       context: context,
       title: 'Share Bib Numbers',
-      body: DeviceConnectionWidget(
-        devices: _deviceConnectionFactory.createDevices(
+      body: deviceConnectionWidget(
+        context,
+        DeviceConnectionService.createDevices(
           DeviceName.bibRecorder,
           DeviceType.advertiserDevice,
           data: encodedData,
         ),
       ),
     );
+
+    restoreFocusability();
   }
 
   void showRunnersLoadedSheet(BuildContext context) {
     sheet(
       context: context,
       title: 'Loaded Runners',
-      body: RunnersLoadedSheet(runners: runners),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Loaded Runners (${runners.length})',
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Table Header
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: Colors.grey[300]!),
+              ),
+            ),
+            child: Row(
+              children: const [
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    'Name',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    'Team',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    'Gr.',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    'Bib',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Table Rows
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.5,
+            ),
+            child: ListView.builder(
+              shrinkWrap: true,
+              physics: const AlwaysScrollableScrollPhysics(),
+              itemCount: runners.length,
+              itemBuilder: (context, index) {
+                final runner = runners[index];
+                return Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: Colors.grey[300]!),
+                    ),
+                  ),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            runner.name!,
+                            style: const TextStyle(fontSize: 15),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            runner.teamAbbreviation!,
+                            style: const TextStyle(fontSize: 15),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            runner.grade!,
+                            style: const TextStyle(fontSize: 15),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            runner.bib,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Future<void> downloadRace(BuildContext context) async {
-    if (currentRace == null) return;
-    final race = currentRace!;
-    final records = List<BibDatumRecord>.from(bibRecords);
-    await saveRaceCopy(
-      context,
-      race: race,
-      what: 'Bib Numbers',
-      table: AssistantExportService.bibTable(records),
-      exportFile: (format) =>
-          AssistantExportService.exportBibData(race, records, format),
-    );
+  /// Gets a runner by bib number from the local runners list
+  BibDatum? getRunnerByBib(String bib) {
+    for (final runner in runners) {
+      if (runner.bib == bib) {
+        return runner;
+      }
+    }
+    return null;
   }
-
-  /// Gets a runner by bib number from the local runners list.
-  /// O(1) via the pre-built map; falls back to linear scan for runners added
-  /// directly to [runners] outside the normal population path.
-  BibDatum? getRunnerByBib(String bib) =>
-      _runnersByBib[bib] ?? runners.where((r) => r.bib == bib).firstOrNull;
 
   // Bib number validation and handling
+  Future<void> validateBibNumber(int index, String bibNumber) async {
+    if (index < 0 || index >= _bibRecords.length) {
+      return;
+    }
 
-  /// Builds a validated [BibDatumRecord] for [bibNumber].
-  /// Pure computation — no side effects, no notifications.
-  BibDatumRecord _buildValidatedRecord(String bibNumber) {
+    // Special handling for empty inputs
     if (bibNumber.isEmpty) {
-      return BibDatumRecord(
+      final updatedRecord = BibDatumRecord(
         bib: bibNumber,
         name: '',
         teamAbbreviation: '',
@@ -513,121 +610,71 @@ class BibNumberController extends BibNumberDataController {
           duplicateBibNumber: false,
         ),
       );
+      updateBibRecord(index, updatedRecord);
+      return;
     }
 
+    // Try to parse the bib number
     if (!bibNumber.contains(RegExp(r'^[0-9]+$'))) {
-      return BibDatumRecord(
+      // Not a valid number
+      final updatedRecord = BibDatumRecord(
         bib: bibNumber,
         name: '',
         teamAbbreviation: '',
         grade: '',
-        flags: const BibDatumRecordFlags(
+        flags: BibDatumRecordFlags(
           notInDatabase: true,
           duplicateBibNumber: false,
         ),
       );
+      updateBibRecord(index, updatedRecord);
+      return;
     }
 
-    final matchedRunner = getRunnerByBib(bibNumber);
+    // Check for a matching runner
+    BibDatum? matchedRunner = getRunnerByBib(bibNumber);
 
     if (matchedRunner != null) {
-      // Duplicates are flagged across the whole list afterwards, by
-      // [refreshDuplicateFlags].
-      return BibDatumRecord(
+      // Found a match in database
+      // Check for duplicate entries
+      bool isDuplicate = false;
+      int count = 0;
+      for (var i = 0; i < bibRecords.length; i++) {
+        if (bibRecords[i].bib == bibNumber) {
+          count++;
+          if (count > 1 && i == index) {
+            isDuplicate = true;
+            break;
+          }
+        }
+      }
+
+      final updatedRecord = BibDatumRecord(
         bib: bibNumber,
         name: matchedRunner.name,
         teamAbbreviation: matchedRunner.teamAbbreviation,
         grade: matchedRunner.grade,
         teamColor: matchedRunner.teamColor,
-        flags: const BibDatumRecordFlags(
+        flags: BibDatumRecordFlags(
           notInDatabase: false,
-          duplicateBibNumber: false,
+          duplicateBibNumber: isDuplicate,
         ),
       );
+      updateBibRecord(index, updatedRecord);
     } else {
-      return BibDatumRecord(
+      // No match in database
+      final updatedRecord = BibDatumRecord(
         bib: bibNumber,
         name: '',
         teamAbbreviation: '',
         grade: '',
-        flags: const BibDatumRecordFlags(
+        flags: BibDatumRecordFlags(
           notInDatabase: true,
           duplicateBibNumber: false,
         ),
       );
+      updateBibRecord(index, updatedRecord);
     }
-  }
-
-  Future<void> validateBibNumber(int index, String bibNumber) async {
-    if (index < 0 || index >= bibRecords.length) return;
-    updateBibRecordSilent(index, _buildValidatedRecord(bibNumber));
-    refreshDuplicateFlags();
-    notifyListeners();
-  }
-
-  /// Validates a bib number and updates the record without calling
-  /// [notifyListeners]. For bulk-load operations only.
-  void _validateBibNumberSilent(int index, String bibNumber) {
-    if (index < 0 || index >= bibRecords.length) return;
-    updateBibRecordSilent(index, _buildValidatedRecord(bibNumber));
-  }
-
-  /// Whether Add does anything right now: while the race runs, or before it
-  /// has been started at all, when Add starts it.
-  bool get canAddBibOrStart =>
-      currentRace != null &&
-      (raceStopped ? bibRecords.isEmpty : canAddBib);
-
-  /// Adds a bib, starting the race first if it has not been started. A
-  /// volunteer who taps Add as the first runner comes in should not have to
-  /// find Start first.
-  Future<void> addBibStartingRace() async {
-    if (!canAddBibOrStart) return;
-    if (raceStopped) raceStopped = false;
-    await addBib();
-  }
-
-  /// Adds a bib heard by voice as the next runner. The keypad stays down,
-  /// the bib is checked at once rather than after a typing pause, and the
-  /// list is saved, since no row gains and loses focus to save it.
-  Future<void> addHeardBib(String bib) async {
-    if (currentRace == null || raceStopped || bib.isEmpty) return;
-    final last = bibRecords.length - 1;
-    final int index;
-    if (last >= 0 && bibRecords[last].bib.isEmpty) {
-      // An empty row left from the keypad takes the bib.
-      index = last;
-    } else {
-      index = await addBibRecord(BibDatumRecord.blank());
-    }
-    // In the list before it is checked, so a second copy is seen as one.
-    updateBibRecord(index, bibRecords[index].copyWith(bib: bib));
-    _scheduler.schedulePostFrame(_scrollToLastItemIfNeeded);
-    // A second runner with the same bib flags both.
-    await validateBibNumber(index, bib);
-    await saveBibOrder();
-  }
-
-  /// Adds an empty row above [index] and puts the keypad on it, for a runner
-  /// who was missed: everyone from [index] moves down a place. Only while
-  /// recording, as bibs cannot be typed once the race is stopped.
-  Future<void> insertBibAbove(int index) async {
-    if (currentRace == null || raceStopped) return;
-    if (index < 0 || index >= bibRecords.length) return;
-    await insertBibRecord(index, BibDatumRecord.blank());
-    _scheduler.schedulePostFrame(() {
-      if (index < focusNodes.length) focusNodes[index].requestFocus();
-    });
-  }
-
-  /// Saves the bib list as it stands, including a bib still being typed.
-  Future<void> saveNow() => saveBibOrder();
-
-  /// Takes back the last bib, for a voice entry heard wrong.
-  Future<void> removeLastBib() async {
-    if (bibRecords.isEmpty) return;
-    // Removing it clears the duplicate flag on the bib it duplicated.
-    await removeBibRecord(bibRecords.length - 1);
   }
 
   Future<void> addBib() async {
@@ -644,33 +691,20 @@ class BibNumberController extends BibNumberDataController {
     String bibNumber, {
     int? index,
   }) async {
-    // A check still waiting on another row runs now rather than being
-    // dropped: moving on to the next bib within half a second used to leave
-    // an unknown bib unflagged.
-    final pending = _pendingCheckIndex;
-    if (_debounceTimer?.isActive == true &&
-        pending != null &&
-        pending != index &&
-        pending < bibRecords.length) {
-      _debounceTimer!.cancel();
-      await validateBibNumber(pending, bibRecords[pending].bib);
-    }
+    // Cancel any pending debounce timer
     _debounceTimer?.cancel();
-    _pendingCheckIndex = null;
 
     if (index != null) {
       // Update existing record (immediately update the text but debounce validation)
-      if (index < bibRecords.length) {
-        final record = bibRecords[index];
+      if (index < _bibRecords.length) {
+        final record = _bibRecords[index];
 
         // Update text immediately without revalidating
         final updatedRecord = record.copyWith(bib: bibNumber);
         updateBibRecord(index, updatedRecord);
 
         // Debounce the validation to prevent rapid UI updates while typing
-        _pendingCheckIndex = index;
         _debounceTimer = Timer(const Duration(milliseconds: 500), () async {
-          _pendingCheckIndex = null;
           await validateBibNumber(index, bibNumber);
         });
       }
@@ -688,83 +722,71 @@ class BibNumberController extends BibNumberDataController {
       ));
 
       // Only scroll if necessary - check if we need to scroll to make new item visible
-      _scheduler.schedulePostFrame(_scrollToLastItemIfNeeded);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollToLastItemIfNeeded();
+      });
 
-      // Validating the new record also flags any earlier entry of its bib.
+      // After adding a new record, we don't need to immediately validate
       _debounceTimer = Timer(const Duration(milliseconds: 500), () async {
-        final newIndex = bibRecords.length - 1;
+        final newIndex = _bibRecords.length - 1;
         if (newIndex >= 0) {
           await validateBibNumber(newIndex, bibNumber);
         }
       });
+    }
 
+    // We don't want to revalidate all items on every keystroke
+    // Only do this on explicit user actions like adding/removing items
+    if (index == null) {
+      // Validate all bib numbers to update duplicate states after a delay
+      _debounceTimer = Timer(const Duration(milliseconds: 600), () async {
+        for (var i = 0; i < _bibRecords.length; i++) {
+          if (i != index) {
+            // Skip the one we're currently editing
+            await validateBibNumber(i, _bibRecords[i].bib);
+          }
+        }
+      });
+    }
+
+    if (index == null) {
       // Safely determine focus index for new additions
-      final focusIndex = bibRecords.length - 1;
+      final focusIndex = _bibRecords.length - 1;
 
       // Only request focus if the index is valid
       if (focusIndex >= 0 && focusIndex < focusNodes.length) {
         // Request focus after a slight delay to allow the UI to settle
-        _scheduler.schedulePostFrame(() => focusNodes[focusIndex].requestFocus());
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          focusNodes[focusIndex].requestFocus();
+        });
       }
     }
   }
 
-  /// Brings the newest bib into view. It used to wait until the list was
-  /// half a screen from the end, so a bib added by voice sat just below the
-  /// fold where the volunteer could not see it.
+  /// Only scrolls when the last item isn't already visible
   void _scrollToLastItemIfNeeded() {
-    if (bibRecords.isEmpty || !scrollController.hasClients) return;
+    // Only attempt to scroll if we have a non-empty list and a valid scroll controller
+    if (_bibRecords.isEmpty || !scrollController.hasClients) return;
+
+    // Check if we're already near the bottom
     final position = scrollController.position;
-    if (position.maxScrollExtent - position.pixels < 1) return;
-    scrollController
-        .animateTo(
-          position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.fastOutSlowIn,
-        )
-        .then((_) {
-          // The row can grow as it is checked (a name appears), past the end
-          // the animation aimed for.
-          if (!scrollController.hasClients) return;
-          final p = scrollController.position;
-          if (p.maxScrollExtent - p.pixels >= 1) p.jumpTo(p.maxScrollExtent);
-        });
-  }
+    final viewportDimension = position.viewportDimension;
+    final maxScrollExtent = position.maxScrollExtent;
+    final currentOffset = position.pixels;
 
-  /// Validates bib records and encodes share data, returning a typed result.
-  /// The screen should show dialogs based on the result and call
-  /// [showShareBibNumbersSheet] with the encoded data on user confirmation.
-  Future<ShareDataResult> prepareShareData() async {
-    if (isCurrentRaceDemoRace()) {
-      return ShareDataDemoRace();
-    }
-
-    await cleanEmptyRecords();
-
-    final duplicates = checkDuplicateRecords();
-    if (duplicates.isNotEmpty) {
-      final encodedData = await getEncodedBibData();
-      return ShareDataHasDuplicates(
-        duplicates: duplicates,
-        hasUnknown: checkUnknownRecords(),
-        encodedData: encodedData,
+    // If we're not already seeing the bottom part of the list, scroll to make new item visible
+    if (maxScrollExtent > 0 &&
+        (maxScrollExtent - currentOffset) > (viewportDimension / 2)) {
+      scrollController.animateTo(
+        maxScrollExtent,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.fastOutSlowIn,
       );
     }
-
-    if (checkUnknownRecords()) {
-      final encodedData = await getEncodedBibData();
-      return ShareDataHasUnknown(encodedData: encodedData);
-    }
-
-    final encodedData = await getEncodedBibData();
-    return ShareDataReady(encodedData: encodedData);
   }
-
-  bool _disposed = false;
 
   @override
   void dispose() {
-    _disposed = true;
     // Cancel timer first before any other cleanup
     _debounceTimer?.cancel();
 
@@ -775,6 +797,404 @@ class BibNumberController extends BibNumberDataController {
     if (scrollController.hasClients) {
       scrollController.dispose();
     }
+    super.dispose();
+  }
+}
+
+class BibNumberDataController extends ChangeNotifier {
+  final List<BibDatumRecord> _bibRecords = [];
+  final List<TextEditingController> controllers = [];
+  final List<FocusNode> focusNodes = [];
+
+  bool _isKeyboardVisible = false;
+
+  // Race context and storage - single source of truth
+  final AssistantStorageService storage = AssistantStorageService.instance;
+  RaceRecord? _currentRace;
+  bool _raceStopped = true;
+
+  bool get isKeyboardVisible => _isKeyboardVisible;
+
+  set isKeyboardVisible(bool visible) {
+    _isKeyboardVisible = visible;
+    notifyListeners();
+  }
+
+  // Race context getters
+  RaceRecord? get currentRace => _currentRace;
+  bool get raceStopped => _raceStopped;
+
+  List<BibDatumRecord> get bibRecords => _bibRecords;
+
+  bool get canAddBib {
+    if (_bibRecords.isEmpty) return true;
+    final BibDatumRecord lastBib = _bibRecords.last;
+    // Only prevent adding if the last bib is completely empty AND has focus
+    // If the last bib has content (even if runner not found), allow adding
+    if (lastBib.bib.isEmpty && focusNodes.last.hasPrimaryFocus) return false;
+    return true;
+  }
+
+  // Synchronizes collections to match bibRecords length
+  void _syncCollections() {
+    // If collections are out of sync, reset them
+    if (!(_bibRecords.length == controllers.length &&
+        controllers.length == focusNodes.length)) {
+      // Save existing bib records
+      final existingRecords = List<BibDatumRecord>.from(_bibRecords);
+
+      // Clear and dispose all existing controllers and focus nodes
+      for (var controller in controllers) {
+        if (controller.hasListeners) {
+          controller.dispose();
+        }
+      }
+      controllers.clear();
+
+      for (var node in focusNodes) {
+        node.dispose();
+      }
+      focusNodes.clear();
+
+      // Reset records collection
+      _bibRecords.clear();
+
+      // Re-add all records with fresh controllers and focus nodes
+      for (var record in existingRecords) {
+        addBibRecord(record);
+      }
+    }
+  }
+
+  /// Adds a new bib record with the specified runner record.
+  /// Returns the index of the added record.
+  Future<int> addBibRecord(BibDatumRecord record) async {
+    _bibRecords.add(record);
+
+    final newIndex = _bibRecords.length - 1;
+    final controller = TextEditingController(text: record.bib);
+    controllers.add(controller);
+
+    final focusNode = FocusNode();
+    focusNode.addListener(() {
+      // Handle keyboard visibility
+      if (focusNode.hasFocus != _isKeyboardVisible) {
+        _isKeyboardVisible = focusNode.hasFocus;
+        notifyListeners();
+      }
+
+      // Save to database when focus is lost
+      if (!focusNode.hasFocus) {
+        _saveBibRecordOnFocusLoss(newIndex);
+      }
+    });
+    focusNodes.add(focusNode);
+
+    notifyListeners();
+    return newIndex;
+  }
+
+  /// Saves a bib record to the database when focus is lost
+  void _saveBibRecordOnFocusLoss(int index) async {
+    if (index < 0 || index >= _bibRecords.length) return;
+
+    final record = _bibRecords[index];
+    final bibValue = record.bib;
+
+    if (_currentRace != null && bibValue.isNotEmpty) {
+      // Check if this bib record already exists in the database
+      final getBibResult = await storage.getBibRecord(
+        _currentRace!.raceId,
+        index,
+      );
+      switch (getBibResult) {
+        case Success(:final value) when value == null:
+          // This is a new bib record, add it to database
+          await storage.addBibRecord(_currentRace!.raceId, index, bibValue);
+        case Success():
+          // This is an existing bib record, update it in database
+          await storage.updateBibRecordValue(
+              _currentRace!.raceId, index, bibValue);
+        case Failure(:final error):
+          Logger.e(
+              '[BibNumberController._saveBibRecordOnFocusLoss] ${error.originalException}');
+      }
+    } else {
+      return;
+    }
+  }
+
+  /// Updates an existing bib record at the specified index.
+  void updateBibRecord(int index, BibDatumRecord record) {
+    if (index < 0 || index >= _bibRecords.length) return;
+
+    // Ensure collections are in sync
+    _syncCollections();
+
+    _bibRecords[index] = record;
+
+    // Only update the controller text if it differs to avoid cursor jumping
+    if (index < controllers.length) {
+      final currentText = controllers[index].text;
+      if (currentText != record.bib) {
+        controllers[index].text = record.bib;
+      }
+    }
+
+    notifyListeners();
+  }
+
+  /// Removes a bib record at the specified index.
+  Future<void> removeBibRecord(int index) async {
+    if (index < 0 || index >= _bibRecords.length) return;
+
+    // Ensure collections are in sync before removing
+    _syncCollections();
+
+    if (index >= controllers.length || index >= focusNodes.length) return;
+
+    _bibRecords.removeAt(index);
+
+    // Clean up resources
+    controllers[index].dispose();
+    controllers.removeAt(index);
+
+    focusNodes[index].dispose();
+    focusNodes.removeAt(index);
+
+    // Remove from database if there's a current race
+    if (_currentRace != null) {
+      try {
+        await storage.removeBibRecord(_currentRace!.raceId, index);
+      } catch (e) {
+        Logger.e('Failed to remove bib record from database: $e');
+      }
+    } else {
+      return;
+    }
+
+    notifyListeners();
+  }
+
+  void clearBibRecords() {
+    _bibRecords.clear();
+
+    // Dispose all controllers and focus nodes
+    for (var controller in controllers) {
+      controller.dispose();
+    }
+    controllers.clear();
+
+    for (var node in focusNodes) {
+      node.dispose();
+    }
+    focusNodes.clear();
+
+    notifyListeners();
+  }
+
+  /// Sets the current race
+  void setCurrentRace(RaceRecord? race) {
+    _currentRace = race;
+    notifyListeners();
+  }
+
+  /// Sets the race stopped state
+  void setRaceStopped(bool stopped) {
+    _raceStopped = stopped;
+
+    notifyListeners();
+  }
+
+  /// Saves all current bib records to database
+  Future<void> saveBibRecordsToDatabase(int raceId) async {
+    try {
+      final dbBibRecords = <db_models.BibRecord>[];
+      final dbRunners = <db_models.Runner>[];
+      int bibId = 0;
+
+      for (final record in _bibRecords) {
+        if (record.bib.isNotEmpty) {
+          // Save bib record
+          dbBibRecords.add(db_models.BibRecord(
+            raceId: raceId,
+            bibId: bibId++,
+            bibNumber: record.bib,
+            createdAt: DateTime.now(),
+          ));
+
+          // Save runner data if we have it
+          if ((record.name?.isNotEmpty ?? false) ||
+              (record.teamAbbreviation?.isNotEmpty ?? false) ||
+              (record.grade?.isNotEmpty ?? false)) {
+            dbRunners.add(db_models.Runner(
+              raceId: raceId,
+              bibNumber: record.bib,
+              name: (record.name?.isNotEmpty ?? false) ? record.name : null,
+              teamAbbreviation: (record.teamAbbreviation?.isNotEmpty ?? false)
+                  ? record.teamAbbreviation
+                  : null,
+              grade: (record.grade?.isNotEmpty ?? false) ? record.grade : null,
+              teamColor: record.teamColor,
+              createdAt: DateTime.now(),
+            ));
+          }
+        }
+      }
+
+      final storage = AssistantStorageService.instance;
+      await storage.saveBibRecords(raceId, dbBibRecords);
+      if (dbRunners.isNotEmpty) {
+        await storage.saveRunners(raceId, dbRunners);
+      }
+    } catch (e) {
+      Logger.e('Failed to save bib records: $e');
+    }
+  }
+
+  /// Restores the focus abilities for all focus nodes
+  void restoreFocusability() {
+    for (var node in focusNodes) {
+      node.canRequestFocus = true;
+    }
+  }
+
+  /// Gets the encoded bib data for sharing
+  Future<String> getEncodedBibData() async {
+    return await BibEncodeUtils.getEncodedBibData(_bibRecords);
+  }
+
+  /// Returns all unique bib numbers and the corresponding runner records
+  Map<String, BibDatumRecord> getBibsAndRunners() {
+    final map = <String, BibDatumRecord>{};
+    for (final record in _bibRecords) {
+      if (record.bib.isNotEmpty) {
+        map[record.bib] = record;
+      }
+    }
+    return map;
+  }
+
+  Future<bool> checkDuplicateRecords(BuildContext context) async {
+    final records = _bibRecords;
+
+    // Find all duplicate bib numbers
+    final duplicates = <String>{};
+    final seen = <String>{};
+
+    for (final record in records) {
+      final bib = record.bib;
+      if (bib.isEmpty) continue;
+
+      if (seen.contains(bib)) {
+        duplicates.add(bib);
+      } else {
+        seen.add(bib);
+      }
+    }
+
+    if (duplicates.isEmpty) {
+      return true;
+    }
+
+    return await DialogUtils.showConfirmationDialog(
+      context,
+      title: 'Duplicate Bib Numbers',
+      content:
+          'There are duplicate bib numbers in the list: ${duplicates.join(', ')}. Do you want to continue?',
+    );
+  }
+
+  Future<bool> checkUnknownRecords(BuildContext context) async {
+    final records = _bibRecords;
+
+    bool hasUnknown = false;
+    for (final record in records) {
+      if (record.flags.notInDatabase) {
+        hasUnknown = true;
+        break;
+      }
+    }
+
+    if (!hasUnknown) {
+      return true;
+    }
+
+    return await DialogUtils.showConfirmationDialog(
+      context,
+      title: 'Unknown Bib Numbers',
+      content:
+          'There are bib numbers in the list that do not match any runners in the database. Do you want to continue?',
+    );
+  }
+
+  Future<bool> cleanEmptyRecords() async {
+    final emptyRecords = _bibRecords.where((bib) => bib.bib.isEmpty).toList();
+
+    for (var i = emptyRecords.length - 1; i >= 0; i--) {
+      final index = _bibRecords.indexOf(emptyRecords[i]);
+      if (index >= 0) {
+        removeBibRecord(index);
+      }
+    }
+    return true;
+  }
+
+  // Helper to check if we have any non-empty bib numbers
+  bool hasNonEmptyBibNumbers() {
+    return _bibRecords.any((record) => record.bib.isNotEmpty);
+  }
+
+  // Helper to count non-empty bib numbers
+  int countNonEmptyBibNumbers() {
+    return _bibRecords.where((bib) => bib.bib.isNotEmpty).length;
+  }
+
+  // Helper to count empty bib numbers
+  int countEmptyBibNumbers() {
+    return _bibRecords.where((bib) => bib.bib.isEmpty).length;
+  }
+
+  // Helper to count duplicate bib numbers
+  int countDuplicateBibNumbers() {
+    return _bibRecords
+        .where((bib) => bib.flags.duplicateBibNumber == true)
+        .length;
+  }
+
+  // Helper to count unknown bib numbers
+  int countUnknownBibNumbers() {
+    return _bibRecords.where((bib) => bib.flags.notInDatabase == true).length;
+  }
+
+  @override
+  void dispose() {
+    // Dispose of focus nodes
+    for (var node in focusNodes) {
+      try {
+        // Try to remove listeners first to prevent callbacks during dispose
+        node.removeListener(() {});
+        node.dispose();
+      } catch (e) {
+        // Node may already be disposed, ignore the error
+        Logger.e('Warning: Error disposing focus node: $e');
+      }
+    }
+
+    // Dispose of text controllers
+    for (var controller in controllers) {
+      try {
+        controller.dispose();
+      } catch (e) {
+        // Controller may already be disposed, ignore the error
+        Logger.e('Warning: Error disposing text controller: $e');
+      }
+    }
+
+    // Clear collections but don't notify listeners since we're disposing
+    _bibRecords.clear();
+    controllers.clear();
+    focusNodes.clear();
     super.dispose();
   }
 }

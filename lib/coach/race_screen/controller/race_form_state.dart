@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../shared/models/database/race.dart';
-import '../services/race_service.dart';
 
 enum RaceField { name, location, date, distance, unit }
 
@@ -14,6 +13,7 @@ class RaceFormState extends ChangeNotifier {
   final TextEditingController dateController = TextEditingController();
   final TextEditingController distanceController = TextEditingController();
   final TextEditingController unitController = TextEditingController();
+  final TextEditingController userLocationController = TextEditingController();
 
   // Validation errors per field
   final Map<RaceField, String?> _errors = {};
@@ -21,14 +21,6 @@ class RaceFormState extends ChangeNotifier {
 
   void setError(RaceField field, String? error) {
     _errors[field] = error;
-    notifyListeners();
-  }
-
-  /// Sets multiple field errors at once and notifies listeners only once.
-  void setErrors(Map<RaceField, String?> errors) {
-    for (final entry in errors.entries) {
-      _errors[entry.key] = entry.value;
-    }
     notifyListeners();
   }
 
@@ -72,25 +64,6 @@ class RaceFormState extends ChangeNotifier {
     }
   }
 
-  /// Whether every unsaved change fills in a detail that was blank, as when
-  /// a new race's details are first entered. Those are saved at once; a
-  /// change to a detail already set waits for Save Changes during setup.
-  bool get onlyFillsBlanks =>
-      _changedFields.isNotEmpty &&
-      _changedFields.every((field) {
-        final original = _originalValues[field];
-        return switch (field) {
-          RaceField.name || RaceField.location => (original ?? '') == '',
-          RaceField.date => original == null,
-          RaceField.distance => (original ?? 0) == 0,
-          // Always set (mi by default), so only saved alongside a distance
-          // being filled in.
-          RaceField.unit =>
-            _changedFields.contains(RaceField.distance) &&
-                (_originalValues[RaceField.distance] ?? 0) == 0,
-        };
-      });
-
   void trackChange(RaceField field) {
     final ctrl = controllerFor(field);
     final dynamic currentValue = switch (field) {
@@ -102,17 +75,12 @@ class RaceFormState extends ChangeNotifier {
       RaceField.unit => ctrl.text,
     };
 
-    final bool wasDirty = _changedFields.contains(field);
     if (currentValue != _originalValues[field]) {
       _changedFields.add(field);
     } else {
       _changedFields.remove(field);
     }
-    // Only rebuild when a field transitions between clean and dirty.
-    // Avoids a full screen rebuild on every keystroke.
-    if (_changedFields.contains(field) != wasDirty) {
-      notifyListeners();
-    }
+    notifyListeners();
   }
 
   void revertField(RaceField field) {
@@ -206,30 +174,6 @@ class RaceFormState extends ChangeNotifier {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Field validators — delegate to RaceService and set errors on this form.
-
-  static final Map<RaceField, String? Function(String)> _fieldValidators = {
-    RaceField.name: RaceService.validateName,
-    RaceField.location: RaceService.validateLocation,
-    RaceField.date: RaceService.validateDate,
-    RaceField.distance: RaceService.validateDistance,
-  };
-
-  /// Returns the validation result for [field] without mutating error state.
-  String? validateField(RaceField field) {
-    final validator = _fieldValidators[field];
-    return validator?.call(controllerFor(field).text);
-  }
-
-  /// Looks up the validator for [field] and applies it via [setError].
-  void applyValidation(RaceField field) {
-    final validator = _fieldValidators[field];
-    if (validator != null) {
-      setError(field, validator(controllerFor(field).text));
-    }
-  }
-
   @override
   void dispose() {
     nameController.dispose();
@@ -237,6 +181,7 @@ class RaceFormState extends ChangeNotifier {
     dateController.dispose();
     distanceController.dispose();
     unitController.dispose();
+    userLocationController.dispose();
     super.dispose();
   }
 }

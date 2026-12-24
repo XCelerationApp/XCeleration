@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:xceleration/core/utils/logger.dart';
-import '../theme/app_animations.dart';
-import '../theme/app_border_radius.dart';
-import '../theme/app_spacing.dart';
 import '../theme/typography.dart';
 import '../theme/app_colors.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -25,114 +22,37 @@ class BasicAlertDialog extends StatelessWidget {
   final List<Widget> actions;
   final double backgroundTint;
 
-  /// Shown between the message and the buttons, such as a checklist.
-  final Widget? extra;
-
   const BasicAlertDialog({
     super.key,
     required this.title,
     required this.content,
     required this.actions,
     this.backgroundTint = 1.0,
-    this.extra,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
+    return AlertDialog(
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppBorderRadius.xl),
+        borderRadius: BorderRadius.circular(16.0),
       ),
       backgroundColor: AppColors.backgroundColor,
-      surfaceTintColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.xl, vertical: AppSpacing.xl),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                title,
-                style: AppTypography.titleSemibold
-                    .copyWith(color: AppColors.darkColor),
-              ),
-              if (content.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.sm),
-                _DialogContent(content),
-              ],
-              if (extra != null) ...[
-                const SizedBox(height: AppSpacing.lg),
-                extra!,
-              ],
-              const SizedBox(height: AppSpacing.xl),
-              // Two choices sit side by side; one fills the width.
-              Row(
-                children: [
-                  for (final (i, action) in actions.indexed) ...[
-                    if (i > 0) const SizedBox(width: AppSpacing.md),
-                    Expanded(child: action),
-                  ],
-                ],
-              ),
-            ],
-          ),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+      title: Text(
+        title,
+        style: AppTypography.titleSemibold.copyWith(
+          color: AppColors.primaryColor,
         ),
       ),
-    );
-  }
-}
-
-/// The buttons at the bottom of an app dialog: [primary] filled, the other
-/// outlined, and [destructive] in red for choices that lose something.
-class DialogButton extends StatelessWidget {
-  const DialogButton({
-    super.key,
-    required this.text,
-    required this.onPressed,
-    this.primary = false,
-    this.destructive = false,
-  });
-
-  final String text;
-  final VoidCallback onPressed;
-  final bool primary;
-  final bool destructive;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = destructive ? AppColors.redColor : AppColors.primaryColor;
-    final shape = WidgetStatePropertyAll(RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppBorderRadius.md)));
-    const minSize = WidgetStatePropertyAll(Size(0, 48));
-    // One line, shrunk to fit if need be: "Collect Results" wrapped onto two
-    // lines in a half-width button.
-    final label = FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Text(text,
-          maxLines: 1,
-          textAlign: TextAlign.center,
-          style: AppTypography.bodySemibold),
-    );
-    if (primary) {
-      return FilledButton(
-        onPressed: onPressed,
-        style: FilledButton.styleFrom(
-                backgroundColor: color, foregroundColor: Colors.white)
-            .copyWith(shape: shape, minimumSize: minSize),
-        child: label,
-      );
-    }
-    return OutlinedButton(
-      onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.darkColor,
-        side: const BorderSide(color: AppColors.borderColor),
-      ).copyWith(shape: shape, minimumSize: minSize),
-      child: label,
+      content: Text(
+        content,
+        style: AppTypography.bodyRegular.copyWith(
+          color: AppColors.mediumColor,
+        ),
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      actions: actions,
     );
   }
 }
@@ -153,68 +73,8 @@ class DialogUtils {
         title: title,
         content: message,
         actions: [
-          DialogButton(
-            text: doneText,
-            primary: true,
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Shows what a step needs, ticking off what is done, so the coach sees
-  /// how close they are rather than only what is missing.
-  static Future<void> showChecklistDialog(
-    BuildContext context, {
-    required String title,
-    required String message,
-    required Map<String, bool> items,
-    String doneText = 'Got it',
-  }) async {
-    await showDialog<void>(
-      context: context,
-      barrierColor: Colors.black54,
-      builder: (context) => BasicAlertDialog(
-        title: title,
-        content: message,
-        extra: Column(
-          children: [
-            for (final MapEntry(key: item, value: done) in items.entries)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-                child: Row(
-                  children: [
-                    Icon(
-                      done
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked,
-                      size: 22,
-                      color: done ? Colors.green.shade600 : AppColors.primaryColor,
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Text(
-                        item,
-                        style: (done
-                                ? AppTypography.bodyRegular
-                                : AppTypography.bodySemibold)
-                            .copyWith(
-                          color: done
-                              ? AppColors.mediumColor
-                              : AppColors.darkColor,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-        actions: [
-          DialogButton(
-            text: doneText,
-            primary: true,
+          TextButton(
+            child: Text(doneText, style: AppTypography.buttonText),
             onPressed: () => Navigator.of(context).pop(),
           ),
         ],
@@ -229,7 +89,6 @@ class DialogUtils {
     String confirmText = 'Yes',
     String cancelText = 'No',
     Color barrierColor = Colors.black54,
-    bool destructive = false,
   }) async {
     return await showDialog<bool>(
           context: context,
@@ -238,15 +97,13 @@ class DialogUtils {
             title: title,
             content: content,
             actions: [
-              DialogButton(
-                text: cancelText,
+              TextButton(
                 onPressed: () => Navigator.of(context).pop(false),
+                child: Text(cancelText, style: AppTypography.buttonText),
               ),
-              DialogButton(
-                text: confirmText,
-                primary: true,
-                destructive: destructive,
+              TextButton(
                 onPressed: () => Navigator.of(context).pop(true),
+                child: Text(confirmText, style: AppTypography.buttonText),
               ),
             ],
           ),
@@ -267,7 +124,7 @@ class DialogUtils {
       backgroundColor: AppColors.lightColor,
       textColor: Colors.red.shade500,
       iconColor: Colors.red.shade500,
-      duration: AppAnimations.toastLong,
+      duration: const Duration(seconds: 3),
     );
   }
 
@@ -283,7 +140,7 @@ class DialogUtils {
       backgroundColor: AppColors.lightColor,
       textColor: Colors.green.shade700,
       iconColor: Colors.green.shade700,
-      duration: AppAnimations.toastLong,
+      duration: const Duration(seconds: 3),
     );
   }
 
@@ -397,7 +254,7 @@ class DialogUtils {
     Color backgroundColor = AppColors.lightColor,
     Color textColor = AppColors.darkColor,
     Color iconColor = AppColors.darkColor,
-    Duration duration = AppAnimations.toastShort,
+    Duration duration = const Duration(seconds: 2),
   }) {
     // Log the message for debugging
     Logger.d(message);
@@ -411,11 +268,10 @@ class DialogUtils {
     // Create custom toast widget
     Widget toastWidget = Material(
       elevation: 3.0,
-      borderRadius: BorderRadius.circular(AppBorderRadius.sm),
+      borderRadius: BorderRadius.circular(8),
       color: backgroundColor,
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-            vertical: AppSpacing.md, horizontal: AppSpacing.lg),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -436,15 +292,12 @@ class DialogUtils {
       ),
     );
 
-    // Show the custom toast at the top of the screen. Taps go through it:
-    // it sat over the back button and whatever else was up there, and
-    // blocked them until it faded.
+    // Show the custom toast at the top of the screen
     fToast.showToast(
       child: toastWidget,
       gravity: ToastGravity.TOP,
       toastDuration: duration,
-      fadeDuration: AppAnimations.fast,
-      ignorePointer: true,
+      fadeDuration: const Duration(milliseconds: 150),
     );
   }
 }
@@ -494,13 +347,10 @@ class LoadingDialog extends StatelessWidget {
         ),
         textAlign: TextAlign.center,
       ),
-      titlePadding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl, AppSpacing.xl, AppSpacing.xl, AppSpacing.sm),
-      contentPadding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl, AppSpacing.lg, AppSpacing.xl, AppSpacing.xl),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+      contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
       backgroundColor: AppColors.lightColor,
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppBorderRadius.md)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       content: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -544,8 +394,7 @@ class LoadingDialog extends StatelessWidget {
             ]
           : null,
       actionsPadding: showCancelButton
-          ? const EdgeInsets.fromLTRB(
-              AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg)
+          ? const EdgeInsets.fromLTRB(16, 0, 16, 16)
           : EdgeInsets.zero,
     );
   }
@@ -574,43 +423,6 @@ class LoadingDialog extends StatelessWidget {
         cancelButtonText: cancelButtonText,
         onCancel: onCancel,
       ),
-    );
-  }
-}
-
-/// A dialog's message. Lines starting "• " are laid out as bullets, so a
-/// point that wraps lines up under its own first word, not under the bullet.
-class _DialogContent extends StatelessWidget {
-  const _DialogContent(this.content);
-
-  final String content;
-
-  @override
-  Widget build(BuildContext context) {
-    final style =
-        AppTypography.bodyRegular.copyWith(color: AppColors.mediumColor);
-    final lines = content.split('\n');
-    if (!lines.any((l) => l.startsWith('• '))) {
-      return Text(content, style: style);
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final line in lines)
-          if (line.startsWith('• '))
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('•  ', style: style),
-                  Expanded(child: Text(line.substring(2), style: style)),
-                ],
-              ),
-            )
-          else
-            Text(line, style: style),
-      ],
     );
   }
 }
