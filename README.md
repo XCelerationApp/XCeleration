@@ -1,43 +1,20 @@
-# XCeleration — Race Timing and Management
+# From Teo's Mac: stashes and uncommitted
 
-<img src="assets/icon/XCeleration_icon.png" alt="XCeleration Logo" width="120" />
+Work that existed only on Teo's Mac, saved on 2026-12-24 before the local copy was deleted.
+It is an archive and is not meant to be merged.
 
-Multi-role Flutter app for timing cross-country and track races. Roles: Coach, Bib Recorder, Race Timer. Supports iOS, Android, Web, and Desktop.
+Each row is a snapshot of all the files. Open one with `git checkout <commit>`,
+or see just its changes with `git show <commit>`.
 
-## Quick start
-
-```bash
-flutter pub get
-flutter run
-```
-
-For full setup (supported versions, `.env`, iOS pods, multi-device test), see [docs/01-getting-started.md](docs/01-getting-started.md).
-
-## Highlights
-
-- Flutter multi-platform (iOS/Android/Web/Desktop)
-- Offline-first: SQLite locally, optional Supabase remote sync
-- Nearby Connections data transfer with custom DATA/ACK/FIN protocol
-- EventBus and lightweight DI (Service Locator)
-
-## Documentation
-
-- Start here: [docs/README.md](docs/README.md)
-- Architecture: [docs/02-architecture/overview.md](docs/02-architecture/overview.md)
-- Data & Sync: [docs/03-data/overview.md](docs/03-data/overview.md)
-- Connectivity: [docs/04-connectivity/protocol.md](docs/04-connectivity/protocol.md)
-- Features: [docs/05-features/](docs/05-features/)
-- Testing, Build & Release, Ops: [docs/07-dev/](docs/07-dev/), [docs/08-dev/](docs/08-dev/), [docs/09-ops/](docs/09-ops/)
-- Reference: [docs/10-reference/](docs/10-reference/)
-
-## Contributing
-
-See [docs/contributing.md](docs/contributing.md) for workflow, commit conventions, and PR checklist.
-
-## License
-
-Proprietary. Unauthorized copying, distribution, or deployment is prohibited.
-
-## Contact
-
-Email `xceleration.app@gmail.com` for support or inquiries.
+| Was called | Last changed | Commit | Files not found elsewhere on GitHub |
+|---|---|---|---|
+| `stash 1` | 2026-03-28 | 42762d6626 | `pubspec.lock` |
+| `stash 2` | 2026-03-28 | e9ca9d55cd | `runners_management_controller.dart`, `GeneratedPluginRegistrant.swift`, `pubspec.lock` |
+| `stash 3` | 2025-09-23 | 0b58aff1ee | `remote_schema.sql`, `Podfile.lock`, `project.pbxproj`, `Info.plist` and 52 more |
+| `stash 4` | 2025-06-30 | 505e24ee6b | `auto-draft-pr.yml` |
+| `stash 6` | 2025-03-15 | 418f236f23 | `project.pbxproj`, `Info.plist`, `bib_number_screen.dart`, `todo.todo` and 2 more |
+| `stash 7` | 2025-03-05 | 6a64b79cae | `bib_number_screen.dart`, `timing_screen.dart`, `race_screen.dart`, `races_screen.dart` |
+| `stash 8` | 2025-02-22 | 256385f922 | `role_functions.dart`, `races_screen.dart`, `pubspec.lock`, `pubspec.yaml` |
+| `stash 9` | 2025-02-22 | 6ef2d01aeb | `role_functions.dart`, `races_screen.dart` |
+| `stash 10` | 2025-02-19 | 78cb52c93b | `bib_number_screen.dart`, `races_screen.dart`, `timing_screen.dart` |
+| `XCE-504 uncommitted` | 2026-12-24 | c9db5c4591 | `remote_schema.sql`, `database_connection_provider.dart`, `sync_service.dart`, `local_schema.dart` and 1 more |
