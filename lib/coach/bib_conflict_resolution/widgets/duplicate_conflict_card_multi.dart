@@ -3,7 +3,7 @@ part of 'duplicate_conflict_card.dart';
 class _KnownRunnerCard extends StatelessWidget {
   const _KnownRunnerCard({required this.conflict});
 
-  final DuplicateBibConflict conflict;
+  final MockDuplicateConflict conflict;
 
   @override
   Widget build(BuildContext context) {
@@ -60,14 +60,9 @@ class _KnownRunnerCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(conflict.runner.runner.name ?? '',
-                      style: AppTypography.smallBodySemibold),
+                  Text(conflict.runnerName, style: AppTypography.smallBodySemibold),
                   Text(
-                    [
-                      conflict.runner.team.name,
-                      if (conflict.runner.runner.grade != null)
-                        gradeLabel(conflict.runner.runner.grade),
-                    ].whereType<String>().join(' · '),
+                    '${conflict.team} · Grade ${conflict.grade}',
                     style: AppTypography.caption.copyWith(color: AppColors.mediumColor),
                   ),
                 ],
@@ -87,7 +82,7 @@ class _KnownRunnerCard extends StatelessWidget {
 class _MultiOccurrenceStep1 extends StatefulWidget {
   const _MultiOccurrenceStep1({required this.conflict});
 
-  final DuplicateBibConflict conflict;
+  final MockDuplicateConflict conflict;
 
   @override
   State<_MultiOccurrenceStep1> createState() => _MultiOccurrenceStep1State();
@@ -106,11 +101,7 @@ class _MultiOccurrenceStep1State extends State<_MultiOccurrenceStep1> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Bib #${widget.conflict.bibNumber} was recorded at '
-          '${widget.conflict.occurrences.length} finishes. Which one was '
-          '${widget.conflict.runner.runner.name ?? 'this runner'}? The others '
-          'were other runners: the number was typed wrong, or they had the '
-          'wrong bib number.',
+          'Bib #${widget.conflict.bibNumber} was recorded ${widget.conflict.occurrences.length} times. Select the finish time that belongs to this runner.',
           style: AppTypography.bodyRegular.copyWith(color: AppColors.mediumColor),
         ),
         const SizedBox(height: AppSpacing.md),
@@ -126,9 +117,9 @@ class _MultiOccurrenceStep1State extends State<_MultiOccurrenceStep1> {
                         child: _SelectableOccurrenceTile(
                           occurrence: o,
                           conflict: widget.conflict,
-                          isSelected: _selectedPosition == o.place,
+                          isSelected: _selectedPosition == o.position,
                           onSelect: () =>
-                              setState(() => _selectedPosition = o.place),
+                              setState(() => _selectedPosition = o.position),
                         ),
                       ))
                   .toList(),
@@ -152,7 +143,8 @@ class _MultiOccurrenceStep1State extends State<_MultiOccurrenceStep1> {
               borderRadius: BorderRadius.circular(AppBorderRadius.sm),
             ),
             child: Text(
-              "Next you'll say who finished the other $leftoverCount.",
+              'This will add $leftoverCount unknown conflict'
+              '${leftoverCount == 1 ? '' : 's'} to resolve next.',
               style: AppTypography.caption.copyWith(color: AppColors.primaryColor),
             ),
           ),
@@ -176,8 +168,8 @@ class _SelectableOccurrenceTile extends StatefulWidget {
     required this.onSelect,
   });
 
-  final ConflictOccurrence occurrence;
-  final DuplicateBibConflict conflict;
+  final ({int position, String formattedTime}) occurrence;
+  final MockDuplicateConflict conflict;
   final bool isSelected;
   final VoidCallback onSelect;
 
@@ -228,21 +220,16 @@ class _SelectableOccurrenceTileState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${ordinal(widget.occurrence.place)} place',
+                    '${ordinal(widget.occurrence.position)} place',
                     style: AppTypography.smallBodyRegular.copyWith(
                       color: AppColors.mediumColor,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.xs),
-                  // A range while the time itself is still in question.
-                  if (widget.occurrence.timeLabel != null)
-                    Text(
-                      widget.occurrence.timeLabel!,
-                      style: widget.occurrence.time != null
-                          ? AppTypography.displaySmall
-                          : AppTypography.bodyRegular
-                              .copyWith(color: AppColors.mediumColor),
-                    ),
+                  Text(
+                    widget.occurrence.formattedTime,
+                    style: AppTypography.displaySmall,
+                  ),
                   const SizedBox(height: AppSpacing.sm),
                   TextButton(
                     style: TextButton.styleFrom(
@@ -252,12 +239,10 @@ class _SelectableOccurrenceTileState
                     ),
                     onPressed: () => showNearbySheet(
                       context,
-                      entries: widget.occurrence.nearby,
-                      allFinishers: widget.occurrence.allFinishers,
-                      conflictPosition: widget.occurrence.place,
+                      entries: widget.conflict.surroundingFinishers,
+                      conflictPosition: widget.occurrence.position,
                       conflictBib: widget.conflict.bibNumber,
-                      conflictTime: widget.occurrence.time,
-                      conflictLabel: 'Is this ${widget.conflict.runner.runner.name ?? 'them'}?',
+                      conflictTime: widget.occurrence.formattedTime,
                     ),
                     child: Text(
                       'See more ↓',

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../controller/conflict_resolution_controller.dart';
-import '../utils/ordinal.dart';
 import '../../../core/components/button_components.dart';
 import '../../../core/theme/app_animations.dart';
 import '../../../core/theme/app_border_radius.dart';
@@ -20,7 +19,6 @@ class ConflictCompletionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ConflictResolutionController>();
-    final timing = controller.timingConflictsNext;
 
     return SizedBox.expand(
       child: SingleChildScrollView(
@@ -32,19 +30,13 @@ class ConflictCompletionCard extends StatelessWidget {
             _SuccessIcon(),
             const SizedBox(height: AppSpacing.xl),
             Text(
-              'All bib numbers sorted',
+              'All conflicts resolved',
               style: AppTypography.titleLarge,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              timing > 0
-                  ? 'Check the changes below. Next, $timing '
-                      '${timing == 1 ? 'place needs its time' : 'places need their times'} '
-                      'sorted out, where the Timer and Bib Recorder counts '
-                      'differ.'
-                  : 'Check the changes below. There are no timing conflicts, '
-                      'so the results are ready to check and save.',
+              'Review the summary below, then confirm to submit results.',
               style: AppTypography.bodyRegular.copyWith(
                 color: AppColors.mediumColor,
               ),
@@ -54,11 +46,8 @@ class ConflictCompletionCard extends StatelessWidget {
             _ResolutionLog(log: controller.resolutionLog),
             const SizedBox(height: AppSpacing.xxl),
             FullWidthButton(
-              text: timing > 0 ? 'Next: Timing Conflicts' : 'Done',
-              // Who finished at each place the coach settled, to be written
-              // back into the finish order.
-              onPressed: () =>
-                  Navigator.of(context).pop(controller.resolvedByPlace),
+              text: 'Confirm & Submit Results',
+              onPressed: () => Navigator.of(context).pop(),
             ),
             const SizedBox(height: AppSpacing.md),
             SecondaryButton(
@@ -179,27 +168,10 @@ class _ResolutionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bgColor, icon, iconColor, actionLabel) = switch (entry.kind) {
-      ResolutionKind.kept => (
-          AppColors.statusFinished.withValues(alpha: AppOpacity.light),
-          Icons.check,
-          AppColors.statusFinished,
-          'Kept',
-        ),
-      ResolutionKind.assigned => (
-          AppColors.selectedRoleColor,
-          Icons.person_outline,
-          AppColors.primaryColor,
-          'Assigned',
-        ),
-      ResolutionKind.created => (
-          _createIconBg,
-          Icons.person_add_outlined,
-          const Color(0xFF1565C0), // blue-800 to contrast on E3F2FD
-          'Created',
-        ),
-    };
-    final runner = entry.raceRunner;
+    final bgColor =
+        entry.wasCreate ? _createIconBg : AppColors.selectedRoleColor;
+    final icon = entry.wasCreate ? Icons.person_add_outlined : Icons.person_outline;
+    final actionLabel = entry.wasCreate ? 'Created' : 'Assigned';
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -211,7 +183,13 @@ class _ResolutionRow extends StatelessWidget {
             color: bgColor,
             borderRadius: BorderRadius.circular(AppBorderRadius.sm),
           ),
-          child: Icon(icon, size: 18, color: iconColor),
+          child: Icon(
+            icon,
+            size: 18,
+            color: entry.wasCreate
+                ? const Color(0xFF1565C0) // blue-800 to contrast on E3F2FD
+                : AppColors.primaryColor,
+          ),
         ),
         const SizedBox(width: AppSpacing.md),
         Expanded(
@@ -219,19 +197,14 @@ class _ResolutionRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${ordinal(entry.place)} place · Bib #${entry.bibNumber}',
+                entry.conflictLabel,
                 style: AppTypography.captionBold.copyWith(
                   color: AppColors.darkColor,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
-                [
-                  '$actionLabel: ${runner.runner.name ?? ''}',
-                  if (runner.runner.bibNumber != null)
-                    '#${runner.runner.bibNumber}',
-                  ?runner.team.name,
-                ].join(' · '),
+                '$actionLabel: ${entry.runnerName} · #${entry.bib} · ${entry.team}',
                 style: AppTypography.smallCaption.copyWith(
                   color: AppColors.mediumColor,
                 ),

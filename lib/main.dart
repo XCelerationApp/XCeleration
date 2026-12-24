@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:xceleration/core/utils/logger.dart';
 import 'package:provider/provider.dart';
-import 'core/theme/app_border_radius.dart';
 import 'core/theme/app_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
@@ -103,15 +102,9 @@ Future<void> _runApp() async {
     ),
   );
 
-  // Kick off a background sync shortly after startup. A user signed in on a
-  // previous run has not reached a screen that opens their database yet, so
-  // open it here — otherwise there is nothing for the sync to read or write.
+  // Kick off a background sync shortly after startup
   WidgetsBinding.instance.addPostFrameCallback((_) async {
-    final userId = authService.currentUserId;
-    if (userId == null) return;
     try {
-      await ServiceLocator.get<IDatabaseConnectionProvider>()
-          .openForUser(userId);
       await syncService.syncAll();
     } catch (_) {}
   });
@@ -148,16 +141,11 @@ class MyApp extends StatelessWidget {
         selectionColor: Colors.grey[300],
         selectionHandleColor: AppColors.mediumColor,
       ),
-      // Light, like the rest of the app: the few screens with a top bar
-      // (Settings, Spectator's coaches) were the only orange ones.
       appBarTheme: AppBarTheme(
-        backgroundColor: AppColors.backgroundColor,
-        foregroundColor: AppColors.darkColor,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
+        backgroundColor: AppColors.navBarColor,
+        foregroundColor: AppColors.navBarTextColor,
         titleTextStyle:
-            AppTypography.titleSemibold.copyWith(color: AppColors.darkColor),
+            const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
       ),
       tabBarTheme: TabBarThemeData(
         labelColor: AppColors.navBarTextColor,
@@ -184,21 +172,6 @@ class MyApp extends StatelessWidget {
         ),
       ),
       iconTheme: IconThemeData(color: AppColors.mediumColor),
-      // Every pop-up menu (race menus, Counts differ?) white and rounded in
-      // the app's style, rather than Material's tinted default.
-      popupMenuTheme: PopupMenuThemeData(
-        color: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 6,
-        shadowColor: Colors.black26,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppBorderRadius.lg),
-          side: const BorderSide(color: AppColors.lightColor),
-        ),
-        textStyle: AppTypography.bodyRegular.copyWith(color: AppColors.darkColor),
-        labelTextStyle: WidgetStatePropertyAll(
-            AppTypography.bodyRegular.copyWith(color: AppColors.darkColor)),
-      ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           textStyle: TextStyle(color: AppColors.darkColor),

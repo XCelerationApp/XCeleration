@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>XCeleration</string>
+	<string>Xceleration</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>XCeleration</string>
+	<string>Xceleration</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -30,16 +30,6 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>com.googleusercontent.apps.529053126812-57bnskrrh3n15j364ftmc4p9n6vtrcs3</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Editor</string>
-			<key>CFBundleURLName</key>
-			<string>com.xceleration.app</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>xcelerationapp</string>
 			</array>
 		</dict>
 	</array>
@@ -62,16 +52,18 @@
 	</dict>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_wirelessconn._tcp</string>
+		<string>_xce-finline._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>XCeleration uses the camera to scan the QR code on a teammate&apos;s phone, so you can pass a race, finish times or bib numbers between your phones.</string>
+	<string>This app needs access to your camera to scan QR codes.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Lets XCeleration find your coach&apos;s and teammates&apos; phones nearby, to send races, finish times and bib numbers between them without the internet.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Lets you choose a file to import, such as a roster spreadsheet. XCeleration never looks through or uploads your photos.</string>
+	<string>Need local network permission for peer-to-peer data sharing</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Location access is required to determine race locations.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Location access is required to save race locations.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Lets you say bib numbers out loud in the Bib Recorder instead of typing them. What you say is turned into a number on your phone and is never kept or sent anywhere.</string>
+	<string>This app uses the microphone for audio feedback and offline voice recognition of bib numbers during races.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -96,7 +88,7 @@
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIFileSharingEnabled</key>
-	<false/>
+	<true/>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

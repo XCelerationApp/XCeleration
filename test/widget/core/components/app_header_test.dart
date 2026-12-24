@@ -63,7 +63,7 @@ void main() {
     });
 
     group('onRoleTap callback', () {
-      testWidgets('fires when the title is tapped', (tester) async {
+      testWidgets('fires when role button is tapped', (tester) async {
         var tapped = false;
 
         await tester.pumpWidget(_wrap(
@@ -74,27 +74,12 @@ void main() {
           onSettingsTap: () {},
         ));
 
-        await tester.tap(find.text('Races'));
+        await tester.tap(find.byIcon(Icons.person_outline));
         expect(tapped, isTrue);
       });
     });
 
     group('onSettingsTap callback', () {
-      testWidgets('fires when the title is tapped', (tester) async {
-        var tapped = 0;
-        await tester.pumpWidget(_wrap(
-          title: 'Race Timer',
-          role: Role.timer,
-          tutorialManager: tutorialManager,
-          onRoleTap: () => tapped++,
-          onSettingsTap: () {},
-        ));
-
-        await tester.tap(find.text('Race Timer'));
-
-        expect(tapped, 1);
-      });
-
       testWidgets('fires when settings button is tapped', (tester) async {
         var tapped = false;
 
@@ -112,7 +97,7 @@ void main() {
     });
 
     group('icon buttons', () {
-      testWidgets('renders info and settings buttons, and no person button',
+      testWidgets('renders info, role, and settings icon buttons',
           (tester) async {
         await tester.pumpWidget(_wrap(
           title: 'Races',
@@ -123,8 +108,7 @@ void main() {
         ));
 
         expect(find.byIcon(Icons.info_outline), findsOneWidget);
-        // Roles switch from the title; a person icon read as an account page.
-        expect(find.byIcon(Icons.person_outline), findsNothing);
+        expect(find.byIcon(Icons.person_outline), findsOneWidget);
         expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
       });
     });

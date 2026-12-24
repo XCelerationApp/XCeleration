@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/components/dialog_utils.dart';
 import '../../../core/utils/enums.dart';
 import '../controller/merge_conflicts_controller.dart';
 import 'package:xceleration/coach/merge_conflicts/models/ui_chunk.dart';
@@ -7,7 +8,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/color_utils.dart';
 import 'runner_info_widgets.dart';
 import 'runner_time_cells.dart';
-import '../utils/timing_suggestions.dart';
 
 class RunnerTimeRecord extends StatelessWidget {
   final UIRecord record;
@@ -33,27 +33,6 @@ class RunnerTimeRecord extends StatelessWidget {
 
     final Color conflictColor =
         isResolved ? Colors.green : AppColors.primaryColor;
-
-    // Under each time in a conflict, the gap since the one before; a time
-    // that looks like a stray tap is picked out in orange.
-    String? note;
-    var highlight = false;
-    if (!isResolved) {
-      final gaps = controller.gapsFor(chunk.chunkId);
-      final gap = chunkIndex < gaps.length ? gaps[chunkIndex] : null;
-      final spot = controller.suggestionFor(chunk.chunkId);
-      // Only a stray tap, and only where it clearly stands out: a missed
-      // runner could be anywhere, so no + is picked out as the likely spot.
-      highlight = chunk.conflict.type == ConflictType.extraTime &&
-          spot != null &&
-          spot.clear &&
-          spot.row == chunkIndex;
-      if (gap != null) {
-        // Highlighted in bold orange with a filled + or ✕; the header says
-        // why, as the time column has no room for it.
-        note = '+${describeGap(gap)}';
-      }
-    }
     final Color bgColor = ColorUtils.withOpacity(conflictColor, 0.05);
     final Color borderColor = ColorUtils.withOpacity(conflictColor, 0.5);
 
@@ -114,13 +93,19 @@ class RunnerTimeRecord extends StatelessWidget {
                   child: (chunk.conflict.type == ConflictType.extraTime
                       ? ExtraTimeCell(
                           time: record.time,
-                          note: note,
-                          highlight: highlight,
-                          // No confirmation: Undo takes it back.
-                          onRemoveExtraTime: chunk.conflict.offBy <= 0
-                              ? null
-                              : () => controller.removeExtraTimeRecord(
-                                  chunk.chunkId, chunkIndex),
+                          onRemoveExtraTime: () async {
+                            final confirmed = await DialogUtils
+                                .showConfirmationDialog(
+                              context,
+                              title: 'Confirm Deletion',
+                              content:
+                                  'Are you sure you want to delete the time ${record.time}?',
+                            );
+                            if (confirmed) {
+                              controller.removeExtraTimeRecord(
+                                  chunk.chunkId, chunkIndex);
+                            }
+                          },
                         )
                       : Builder(
                           builder: (context) {
@@ -150,8 +135,6 @@ class RunnerTimeRecord extends StatelessWidget {
                               autofocus: shouldAutofocus,
                               isOriginallyTBD: record.isOriginallyTBD,
                               record: record,
-                              note: note,
-                              highlight: highlight,
                             );
                           },
                         )),

@@ -1,17 +1,10 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/typography.dart';
 import '../../../core/components/dialog_utils.dart';
-import '../../shared/widgets/race_day_controls.dart';
 import '../controller/timing_controller.dart';
+import 'package:xceleration/core/utils/color_utils.dart';
 
-/// The two count checks above Log Finish. When there is a break in the
-/// runners, the Timer compares counts with the Bib Recorder and taps one.
-///
-/// "Counts differ?" swaps the row for its two answers in place, rather
-/// than a menu: a menu lay over Log Finish, and a tap on Log Finish while
-/// it was open only closed it, so a runner finishing then was never logged.
-class BottomControlsWidget extends StatefulWidget {
+class BottomControlsWidget extends StatelessWidget {
   final TimingController controller;
 
   const BottomControlsWidget({
@@ -20,86 +13,101 @@ class BottomControlsWidget extends StatefulWidget {
   });
 
   @override
-  State<BottomControlsWidget> createState() => _BottomControlsWidgetState();
-}
-
-class _BottomControlsWidgetState extends State<BottomControlsWidget> {
-  bool _choosing = false;
-
-  TimingController get controller => widget.controller;
-
-  @override
   Widget build(BuildContext context) {
-    if (_choosing) {
-      return Row(
-        children: [
-          Expanded(
-            child: RaceDayButton(
-              key: const ValueKey('timer_missed_runner'),
-              label: 'Missed one',
-              icon: Icons.add,
-              color: AppColors.darkColor,
-              onPressed: () {
-                setState(() => _choosing = false);
-                _handleAddMissingTime(context);
-              },
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: RaceDayButton(
-              key: const ValueKey('timer_extra_tap'),
-              label: 'Extra tap',
-              icon: Icons.remove,
-              color: AppColors.darkColor,
-              onPressed: () {
-                setState(() => _choosing = false);
-                _handleRemoveExtraTime(context);
-              },
-            ),
-          ),
-          IconButton(
-            key: const ValueKey('timer_counts_cancel'),
-            tooltip: 'Cancel',
-            icon: const Icon(Icons.close, color: AppColors.mediumColor),
-            onPressed: () => setState(() => _choosing = false),
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8.0),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: ColorUtils.withOpacity(Colors.black, 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, -2),
           ),
         ],
-      );
-    }
-    return Row(
-      children: [
-        Expanded(child: _buildMainControlButton(context)),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: RaceDayButton(
-            key: const ValueKey('timer_counts_differ'),
-            label: 'Counts differ?',
-            icon: Icons.unfold_more,
-            color: AppColors.darkColor,
-            onPressed: () => setState(() => _choosing = true),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          _buildMainControlButton(context),
+          Container(
+            height: 30,
+            width: 1,
+            color: ColorUtils.withOpacity(Colors.grey, 0.3),
           ),
-        ),
-      ],
+          _buildAdjustTimesButton(context),
+        ],
+      ),
     );
   }
 
   Widget _buildMainControlButton(BuildContext context) {
     // Show undo button if last record is a conflict, otherwise show confirm button
     if (controller.isLastRecordUndoable) {
-      return RaceDayButton(
-        label: 'Undo',
+      return _buildControlButton(
         icon: Icons.undo,
-        color: AppColors.mediumColor,
-        onPressed: () => _handleUndoLastConflict(context),
+        color: Colors.grey[700]!,
+        onTap: () => _handleUndoLastConflict(context),
+      );
+    } else {
+      return _buildControlButton(
+        icon: Icons.check,
+        color: Colors.green,
+        onTap: () => _handleConfirmTimes(context),
       );
     }
-    // Pressed once the Bib Recorder has the same number of runners.
-    return RaceDayButton(
-      label: 'Counts match',
-      icon: Icons.check,
-      color: Colors.green.shade700,
-      onPressed: () => _handleConfirmTimes(context),
+  }
+
+  Widget _buildControlButton({
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(30),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: ColorUtils.withOpacity(color, 0.1),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          icon,
+          size: 30,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdjustTimesButton(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(8.0),
+      child: PopupMenuButton<void>(
+        itemBuilder: (BuildContext context) => <PopupMenuEntry<void>>[
+          PopupMenuItem<void>(
+            onTap: () => _handleAddMissingTime(context),
+            child: Text(
+              '+ (Add finish time)',
+              style: AppTypography.bodySemibold,
+            ),
+          ),
+          PopupMenuItem<void>(
+            onTap: () => _handleRemoveExtraTime(context),
+            child: Text(
+              '- (Remove finish time)',
+              style: AppTypography.bodySemibold,
+            ),
+          ),
+        ],
+        child: Text(
+          'Adjust # of times',
+          style: AppTypography.titleRegular,
+        ),
+      ),
     );
   }
 
@@ -149,4 +157,3 @@ class _BottomControlsWidgetState extends State<BottomControlsWidget> {
     }
   }
 }
-

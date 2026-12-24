@@ -10,10 +10,9 @@ import '../connection/controller/wireless_connection_controller.dart';
 
 /// A widget that renders both wireless and QR connection options.
 ///
-/// It makes the wireless connection once and keeps it. Made in build, a new
-/// one was made at every redraw of the screen around it, and the list kept
-/// showing the first while the new one was never started.
-class DeviceConnectionWidget extends StatefulWidget {
+/// Replaces the old [deviceConnectionWidget] factory function, keeping UI
+/// concerns inside a proper [StatelessWidget] class.
+class DeviceConnectionWidget extends StatelessWidget {
   final DevicesManager devices;
   final Function? callback;
   final bool inSheet;
@@ -25,39 +24,9 @@ class DeviceConnectionWidget extends StatefulWidget {
     this.inSheet = true,
   });
 
-  @override
-  State<DeviceConnectionWidget> createState() => _DeviceConnectionWidgetState();
-}
-
-class _DeviceConnectionWidgetState extends State<DeviceConnectionWidget> {
-  late final WirelessConnectionController _wireless = () {
-    final devices = widget.devices;
-    final svc = DeviceConnectionService(
-      devices,
-      'wirelessconn',
-      getDeviceWireName(devices.currentDeviceName),
-      devices.currentDeviceType,
-      NearbyConnections(),
-    );
-    return WirelessConnectionController(
-      deviceConnectionService: svc,
-      protocol: Protocol(deviceConnectionService: svc),
-      devices: devices,
-      callback: () => _handleCallback(context),
-    );
-  }();
-
-  DevicesManager get devices => widget.devices;
-  bool get inSheet => widget.inSheet;
-
   void _handleCallback(BuildContext context) async {
-    final callback = widget.callback;
     if (callback != null) {
-      // A callback that returns false could not use what arrived and has
-      // said why: no "done" sound, and the sheet stays open to try again.
-      // It used to ding and close either way.
-      final result = await callback();
-      if (result == false) return;
+      await callback!();
     }
     try {
       final player = audio.AudioPlayer();
@@ -79,7 +48,23 @@ class _DeviceConnectionWidgetState extends State<DeviceConnectionWidget> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        WirelessConnectionWidget(controller: _wireless),
+        WirelessConnectionWidget(
+          controller: () {
+            final svc = DeviceConnectionService(
+              devices,
+              'wirelessconn',
+              getDeviceNameString(devices.currentDeviceName),
+              devices.currentDeviceType,
+              NearbyConnections(),
+            );
+            return WirelessConnectionController(
+              deviceConnectionService: svc,
+              protocol: Protocol(deviceConnectionService: svc),
+              devices: devices,
+              callback: () => _handleCallback(context),
+            );
+          }(),
+        ),
 
         // Separator
         const SizedBox(height: 16),

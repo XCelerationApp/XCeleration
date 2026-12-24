@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/typography.dart';
 import '../../../core/utils/enums.dart';
 import '../model/ui_record.dart';
@@ -19,11 +17,16 @@ class RecordListItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final isEven = index % 2 == 0;
     return Container(
-      decoration: BoxDecoration(
-        color: isEven ? AppColors.surfaceColor : Colors.white,
+      margin: EdgeInsets.fromLTRB(
+        MediaQuery.of(context).size.width * 0.02,
+        0,
+        MediaQuery.of(context).size.width * 0.01,
+        0,
       ),
-      padding: const EdgeInsets.symmetric(
-          vertical: AppSpacing.md, horizontal: AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: isEven ? const Color(0xFFF5F5F5) : Colors.white,
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 12.0, horizontal: 8.0),
       child: _buildRecordContent(context),
     );
   }
@@ -32,21 +35,10 @@ class RecordListItem extends StatelessWidget {
     final hasPlace = uiRecord.place != null;
     final displayText = _getDisplayText();
 
-    // Red rows said nothing about why they were red: an extra tap now says
-    // so where its place would be, and a missed runner says so for its time.
-    final isExtra = uiRecord.type == RecordType.extraTime;
     return Row(
-      mainAxisAlignment: hasPlace || isExtra
-          ? MainAxisAlignment.spaceBetween
-          : MainAxisAlignment.end,
+      mainAxisAlignment:
+          hasPlace ? MainAxisAlignment.spaceBetween : MainAxisAlignment.end,
       children: [
-        if (isExtra)
-          Text(
-            'Extra tap',
-            style: AppTypography.bodySemibold.copyWith(
-              color: uiRecord.textColor,
-            ),
-          ),
         if (hasPlace)
           Text(
             uiRecord.place.toString(),
@@ -58,9 +50,6 @@ class RecordListItem extends StatelessWidget {
           displayText,
           style: AppTypography.headerSemibold.copyWith(
             color: uiRecord.textColor,
-            fontFeatures: const [FontFeature.tabularFigures()],
-            // Not a runner's time: the coach removes it.
-            decoration: isExtra ? TextDecoration.lineThrough : null,
           ),
         ),
       ],
@@ -71,8 +60,6 @@ class RecordListItem extends StatelessWidget {
     switch (uiRecord.type) {
       case RecordType.confirmRunner:
         return 'Confirmed: ${uiRecord.time}';
-      case RecordType.missingTime:
-        return 'Missed runner';
       default:
         return uiRecord.time;
     }

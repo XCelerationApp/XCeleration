@@ -4,7 +4,6 @@ import '../services/database_write_bus.dart';
 import 'i_database_connection_provider.dart';
 import 'i_race_repository.dart';
 import 'i_runner_repository.dart';
-import 'package:xceleration/core/utils/sync_timestamp.dart';
 
 class RaceRepository implements IRaceRepository {
   final IDatabaseConnectionProvider _conn;
@@ -31,7 +30,7 @@ class RaceRepository implements IRaceRepository {
     final db = await _db;
     final map = race.toMap();
     map['is_dirty'] = 1;
-    map['updated_at'] = SyncTimestamp.now();
+    map['updated_at'] = DateTime.now().toIso8601String();
     final id = await db.insert('races', map);
     _writeBus?.notify();
     return id;
@@ -41,15 +40,14 @@ class RaceRepository implements IRaceRepository {
   Future<Race?> getRace(int raceId) async {
     final db = await _db;
     final rows =
-        await db.query('races', where: 'race_id = ? AND deleted_at IS NULL', whereArgs: [raceId]);
+        await db.query('races', where: 'race_id = ?', whereArgs: [raceId]);
     return rows.isNotEmpty ? Race.fromJson(rows.first) : null;
   }
 
   @override
   Future<List<Race>> getAllRaces() async {
     final db = await _db;
-    final rows = await db.query('races',
-        where: 'deleted_at IS NULL', orderBy: 'race_date DESC');
+    final rows = await db.query('races', orderBy: 'race_date DESC');
     return rows.map((m) => Race.fromJson(m)).toList();
   }
 
@@ -71,14 +69,8 @@ class RaceRepository implements IRaceRepository {
   @override
   Future<void> deleteRace(int raceId) async {
     final db = await _db;
-    // Marked deleted rather than removed, so the deletion can be pushed.
-    final now = SyncTimestamp.now();
-    final affectedRows = await db.update(
-      'races',
-      {'deleted_at': now, 'updated_at': now, 'is_dirty': 1},
-      where: 'race_id = ? AND deleted_at IS NULL',
-      whereArgs: [raceId],
-    );
+    final affectedRows =
+        await db.delete('races', where: 'race_id = ?', whereArgs: [raceId]);
     if (affectedRows == 0) {
       throw Exception('Race with id $raceId not found');
     }
@@ -99,19 +91,12 @@ class RaceRepository implements IRaceRepository {
           'Team ${teamParticipant.teamId} already in race ${teamParticipant.raceId}');
     }
     final db = await _db;
-    // Marked dirty, or it never reaches the server: is_dirty defaults to 0,
-    // so every team added to a race stayed on the phone that added it, and
-    // races pulled elsewhere had runners but no teams. Replacing a removed
-    // row clears its deletion.
     await db.insert(
       'race_team_participation',
       {
         'race_id': teamParticipant.raceId,
         'team_id': teamParticipant.teamId,
         'team_color_override': teamParticipant.colorOverride,
-        'updated_at': SyncTimestamp.now(),
-        'deleted_at': null,
-        'is_dirty': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -121,34 +106,16 @@ class RaceRepository implements IRaceRepository {
   @override
   Future<void> removeTeamParticipantFromRace(
       TeamParticipant teamParticipant) async {
-    // No check that the team is still linked to the race: an earlier
-    // removal could unlink the team but leave its runners, and then this
-    // threw before reaching them, so the team could never be removed.
+    if (await getRaceTeamParticipant(teamParticipant) == null) {
+      throw Exception(
+          'Team ${teamParticipant.teamId} not in race ${teamParticipant.raceId}');
+    }
     final db = await _db;
-    // Tombstone rather than delete: a removed row cannot be pushed, so the
-    // server would keep the team in the race and put it back on the next pull.
-    // The team's runners leave the race with it: left in race_participants,
-    // they kept showing the team, so Delete team seemed to do nothing. They
-    // stay on the team itself, and in every other race.
-    await db.transaction((txn) async {
-      final removed = {
-        'deleted_at': SyncTimestamp.now(),
-        'updated_at': SyncTimestamp.now(),
-        'is_dirty': 1,
-      };
-      await txn.update(
-        'race_team_participation',
-        removed,
-        where: 'race_id = ? AND team_id = ?',
-        whereArgs: [teamParticipant.raceId!, teamParticipant.teamId!],
-      );
-      await txn.update(
-        'race_participants',
-        removed,
-        where: 'race_id = ? AND team_id = ? AND deleted_at IS NULL',
-        whereArgs: [teamParticipant.raceId!, teamParticipant.teamId!],
-      );
-    });
+    await db.delete(
+      'race_team_participation',
+      where: 'race_id = ? AND team_id = ?',
+      whereArgs: [teamParticipant.raceId!, teamParticipant.teamId!],
+    );
     _writeBus?.notify();
   }
 
@@ -159,7 +126,7 @@ class RaceRepository implements IRaceRepository {
       SELECT t.*, rtp.team_color_override
       FROM teams t
       JOIN race_team_participation rtp ON t.team_id = rtp.team_id
-      WHERE rtp.race_id = ? AND rtp.team_id = ? AND rtp.deleted_at IS NULL
+      WHERE rtp.race_id = ? AND rtp.team_id = ?
     ''', [teamParticipant.raceId!, teamParticipant.teamId!]);
     return rows.isNotEmpty ? Team.fromRaceParticipationMap(rows.first) : null;
   }
@@ -171,7 +138,7 @@ class RaceRepository implements IRaceRepository {
       SELECT t.*, rtp.team_color_override
       FROM teams t
       JOIN race_team_participation rtp ON t.team_id = rtp.team_id
-      WHERE rtp.race_id = ? AND rtp.deleted_at IS NULL
+      WHERE rtp.race_id = ?
       ORDER BY t.name
     ''', [raceId]);
     return rows.map((m) => Team.fromRaceParticipationMap(m)).toList();
@@ -198,7 +165,7 @@ class RaceRepository implements IRaceRepository {
         'runner_id': raceParticipant.runnerId,
         'team_id': raceParticipant.teamId,
         'is_dirty': 1,
-        'updated_at': SyncTimestamp.now(),
+        'updated_at': DateTime.now().toIso8601String(),
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -213,7 +180,7 @@ class RaceRepository implements IRaceRepository {
     final db = await _db;
     final map = raceParticipant.toMap();
     map['is_dirty'] = 1;
-    map['updated_at'] = SyncTimestamp.now();
+    map['updated_at'] = DateTime.now().toIso8601String();
     await db.update('race_participants', map,
         where: 'race_id = ? AND runner_id = ?',
         whereArgs: [raceParticipant.raceId!, raceParticipant.runnerId!]);
@@ -227,10 +194,8 @@ class RaceRepository implements IRaceRepository {
           'Runner ${raceParticipant.runnerId} not in race ${raceParticipant.raceId}');
     }
     final db = await _db;
-    // Tombstone rather than delete, so the removal reaches the server.
-    await db.update(
+    await db.delete(
       'race_participants',
-      {'deleted_at': SyncTimestamp.now(), 'updated_at': SyncTimestamp.now(), 'is_dirty': 1},
       where: 'race_id = ? AND runner_id = ?',
       whereArgs: [raceParticipant.raceId!, raceParticipant.runnerId!],
     );
@@ -243,7 +208,7 @@ class RaceRepository implements IRaceRepository {
     final db = await _db;
     final rows = await db.query(
       'race_participants',
-      where: 'race_id = ? AND runner_id = ? AND deleted_at IS NULL',
+      where: 'race_id = ? AND runner_id = ?',
       whereArgs: [raceParticipant.raceId!, raceParticipant.runnerId!],
     );
     return rows.isNotEmpty ? RaceParticipant.fromMap(rows.first) : null;
@@ -257,7 +222,7 @@ class RaceRepository implements IRaceRepository {
     final db = await _db;
     final rows = await db.query(
       'race_participants',
-      where: 'race_id = ? AND deleted_at IS NULL',
+      where: 'race_id = ?',
       whereArgs: [raceId],
       orderBy: 'runner_id',
     );
@@ -272,7 +237,7 @@ class RaceRepository implements IRaceRepository {
       SELECT rp.race_id, rp.runner_id, rp.team_id
       FROM race_participants rp
       JOIN runners r ON r.runner_id = rp.runner_id
-      WHERE rp.race_id = ? AND r.bib_number = ? AND rp.deleted_at IS NULL
+      WHERE rp.race_id = ? AND r.bib_number = ?
       LIMIT 1
     ''', [raceId, bibNumber]);
     return rows.isNotEmpty ? RaceParticipant.fromMap(rows.first) : null;
@@ -289,7 +254,6 @@ class RaceRepository implements IRaceRepository {
       FROM race_participants rp
       JOIN runners r ON r.runner_id = rp.runner_id
       WHERE rp.race_id = ? AND r.bib_number IN ($qMarks)
-        AND rp.deleted_at IS NULL
     ''', [raceId, ...bibNumbers]);
     return rows.map((m) => RaceParticipant.fromMap(m)).toList();
   }
@@ -326,7 +290,7 @@ class RaceRepository implements IRaceRepository {
       FROM race_participants rp
       JOIN runners r ON r.runner_id = rp.runner_id
       JOIN teams t ON rp.team_id = t.team_id
-      WHERE $whereClause AND rp.deleted_at IS NULL
+      WHERE $whereClause
       ORDER BY r.bib_number
     ''', whereArgs);
 
@@ -351,7 +315,7 @@ class RaceRepository implements IRaceRepository {
       {
         'flow_state': flowState,
         'is_dirty': 1,
-        'updated_at': SyncTimestamp.now(),
+        'updated_at': DateTime.now().toIso8601String(),
       },
       where: 'race_id = ?',
       whereArgs: [raceId],
@@ -377,7 +341,7 @@ class RaceRepository implements IRaceRepository {
       'race_participants',
       {
         'team_id': newTeamId,
-        'updated_at': SyncTimestamp.now(),
+        'updated_at': DateTime.now().toIso8601String(),
         'is_dirty': 1,
       },
       where: 'race_id = ? AND runner_id = ?',

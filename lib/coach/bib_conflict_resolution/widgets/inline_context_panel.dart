@@ -1,42 +1,34 @@
 import 'package:flutter/material.dart';
 
-import '../model/bib_conflict.dart';
-import '../utils/ordinal.dart';
+import '../mock/conflict_mock_data.dart';
 import '../../../core/theme/app_border_radius.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/typography.dart';
 
-/// Compact, always-visible panel: the finisher just ahead, the disputed
-/// finish itself, and the finisher just behind, each with its place.
+/// Compact, always-visible panel showing the one runner ahead and one runner
+/// behind a conflict position. Replaces the collapsible [RaceContextPanel]
+/// for the v2 prototype — no tap required.
 class InlineContextPanel extends StatelessWidget {
   const InlineContextPanel({
     super.key,
     required this.surroundingFinishers,
     required this.contextPosition,
-    required this.conflictBib,
-    this.conflictTime,
   });
 
   /// Non-conflict finishers surrounding the conflict, sorted ascending by position.
-  final List<NearbyFinisher> surroundingFinishers;
+  final List<MockFinishEntry> surroundingFinishers;
 
-  /// The disputed finish's place.
+  /// The earliest finish position involved in the conflict.
   final int contextPosition;
 
-  /// The bib recorded at the disputed finish.
-  final String conflictBib;
-
-  /// Null when the Timer has not settled that place.
-  final String? conflictTime;
-
-  NearbyFinisher? get _ahead => surroundingFinishers
-      .where((e) => e.place < contextPosition)
+  MockFinishEntry? get _ahead => surroundingFinishers
+      .where((e) => e.position < contextPosition)
       .lastOrNull;
 
-  NearbyFinisher? get _behind => surroundingFinishers
-      .where((e) => e.place > contextPosition)
+  MockFinishEntry? get _behind => surroundingFinishers
+      .where((e) => e.position > contextPosition)
       .firstOrNull;
 
   @override
@@ -44,11 +36,7 @@ class InlineContextPanel extends StatelessWidget {
     final ahead = _ahead;
     final behind = _behind;
 
-    final divider = Divider(
-      height: AppSpacing.md * 2,
-      thickness: 1,
-      color: AppColors.lightColor,
-    );
+    if (ahead == null && behind == null) return const SizedBox.shrink();
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -68,103 +56,72 @@ class InlineContextPanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
-          if (ahead != null) ...[
-            _Row(
-              place: ahead.place,
-              name: ahead.name,
-              team: ahead.team,
-              time: ahead.time,
-              bibNumber: ahead.bibNumber,
+          if (ahead != null) _RunnerRow(entry: ahead, isAhead: true),
+          if (ahead != null && behind != null)
+            Divider(
+              height: AppSpacing.md * 2,
+              thickness: 1,
+              color: AppColors.lightColor,
             ),
-            divider,
-          ],
-          _Row(
-            place: contextPosition,
-            name: 'Unknown runner',
-            time: conflictTime,
-            bibNumber: conflictBib,
-            highlighted: true,
-          ),
-          if (behind != null) ...[
-            divider,
-            _Row(
-              place: behind.place,
-              name: behind.name,
-              team: behind.team,
-              time: behind.time,
-              bibNumber: behind.bibNumber,
-            ),
-          ],
+          if (behind != null) _RunnerRow(entry: behind, isAhead: false),
         ],
       ),
     );
   }
 }
 
-class _Row extends StatelessWidget {
-  const _Row({
-    required this.place,
-    required this.name,
-    this.team,
-    this.time,
-    required this.bibNumber,
-    this.highlighted = false,
-  });
+class _RunnerRow extends StatelessWidget {
+  const _RunnerRow({required this.entry, required this.isAhead});
 
-  final int place;
-  final String name;
-  final String? team;
-  final String? time;
-  final String bibNumber;
+  final MockFinishEntry entry;
+  final bool isAhead;
 
-  /// The disputed finish, set apart from the runners around it.
-  final bool highlighted;
+  Color get _dotColor =>
+      isAhead ? AppColors.statusPreRace : AppColors.primaryColor;
 
   @override
   Widget build(BuildContext context) {
-    final muted = AppTypography.caption.copyWith(color: AppColors.mediumColor);
     return Row(
       children: [
-        SizedBox(
-          width: 36,
-          child: Text(
-            ordinal(place),
-            style: highlighted
-                ? AppTypography.captionBold
-                    .copyWith(color: AppColors.primaryColor)
-                : muted,
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(
+            color: _dotColor,
+            shape: BoxShape.circle,
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           flex: 3,
           child: Text(
-            name,
-            style: highlighted
-                ? AppTypography.smallBodySemibold
-                    .copyWith(color: AppColors.primaryColor)
-                : AppTypography.smallBodyRegular,
+            entry.runnerName,
+            style: AppTypography.smallBodyRegular,
             overflow: TextOverflow.ellipsis,
           ),
         ),
         Expanded(
           flex: 2,
           child: Text(
-            team ?? '',
-            style: muted,
+            entry.team,
+            style: AppTypography.caption.copyWith(color: AppColors.mediumColor),
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.end,
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
         Text(
-          time ?? '—',
-          style: muted.copyWith(
+          entry.formattedTime,
+          style: AppTypography.caption.copyWith(
+            color: AppColors.mediumColor,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
-        Text('#$bibNumber', style: muted),
+        Text(
+          '#${entry.bibNumber}',
+          style: AppTypography.caption.copyWith(color: AppColors.mediumColor),
+        ),
       ],
     );
   }

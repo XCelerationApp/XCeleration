@@ -18,6 +18,8 @@ class GoogleDriveService {
   final ConnectivityService _connectivity;
   GooglePickerService? _pickerService;
 
+  drive.DriveApi? _driveApi;
+  sheets.SheetsApi? _sheetsApi;
 
   // Note: We don't specify scopes here as GoogleAuthService now handles this centrally
 
@@ -38,20 +40,26 @@ class GoogleDriveService {
     return _instance!;
   }
 
-  /// A Drive client with the current access token. Made fresh each time:
-  /// a kept client held the first token, which expires within the hour, and
-  /// every later pick then failed to read the file it had just picked.
+  /// Initialize Drive API client if needed
   Future<drive.DriveApi?> _getDriveApi() async {
+    if (_driveApi != null) return _driveApi;
+
     final client = await _authService.getAuthClient();
     if (client == null) return null;
-    return drive.DriveApi(client);
+
+    _driveApi = drive.DriveApi(client);
+    return _driveApi;
   }
 
-  /// A Sheets client with the current access token; see [_getDriveApi].
+  /// Initialize Sheets API client if needed
   Future<sheets.SheetsApi?> _getSheetsApi() async {
+    if (_sheetsApi != null) return _sheetsApi;
+
     final client = await _authService.getAuthClient();
     if (client == null) return null;
-    return sheets.SheetsApi(client);
+
+    _sheetsApi = sheets.SheetsApi(client);
+    return _sheetsApi;
   }
 
   /// Signs in to Google if not already signed in and sets up Drive API client
@@ -64,7 +72,7 @@ class GoogleDriveService {
       await _getDriveApi();
       return true;
     } catch (error) {
-      Logger.e('Error setting up Google Drive: $error');
+      Logger.d('Error setting up Google Drive: $error');
       return false;
     }
   }
@@ -72,6 +80,8 @@ class GoogleDriveService {
   /// Sign out current user and clear API instances
   Future<void> signOut() async {
     await _authService.signOut();
+    _driveApi = null;
+    _sheetsApi = null;
   }
 
   /// Get file metadata by ID
@@ -105,13 +115,13 @@ class GoogleDriveService {
         return null;
       }
 
-      // Connectivity check only — the picker handles its own OAuth flow.
-      final signedIn = await _authService.signIn(requireWebToken: false);
+      // Make sure we're signed in first
+      final signedIn = await _authService.signIn();
       if (!signedIn) {
         if (context.mounted) {
           DialogUtils.showErrorDialog(context,
               message:
-                  'No internet connection. Please check your connection and try again.');
+                  'Sign-in Failed: Unable to sign in to Google. Please try again.');
         }
         return null;
       }
@@ -129,7 +139,7 @@ class GoogleDriveService {
 
       return file;
     } catch (e) {
-      Logger.e('Error picking spreadsheet file: $e');
+      Logger.d('Error picking spreadsheet file: $e');
       if (context.mounted) {
         DialogUtils.showErrorDialog(context,
             message:
@@ -195,7 +205,7 @@ class GoogleDriveService {
         };
       }, loadingMessage: 'Creating new spreadsheet...');
     } catch (e) {
-      Logger.e('Error creating spreadsheet: $e');
+      Logger.d('Error creating spreadsheet: $e');
 
       if (context.mounted) {
         DialogUtils.showErrorDialog(context,
@@ -248,7 +258,7 @@ class GoogleDriveService {
       );
       return true;
     } catch (e) {
-      Logger.e('Error setting file permissions: $e');
+      Logger.d('Error setting file permissions: $e');
       return false;
     }
   }
@@ -290,8 +300,7 @@ class GoogleDriveService {
 
         // Create a temporary file
         final directory = await getTemporaryDirectory();
-        final safeFileName = fileName.replaceAll(RegExp(r'[/\\:*?"<>|]'), '-');
-        String filePath = '${directory.path}/$safeFileName';
+        String filePath = '${directory.path}/$fileName';
 
         final file = File(filePath);
         await file.writeAsBytes(response.bodyBytes);
@@ -299,13 +308,13 @@ class GoogleDriveService {
         Logger.d('File downloaded successfully to $filePath');
         return file;
       } catch (e) {
-        Logger.e('Error downloading file: $e');
+        Logger.d('Error downloading file: $e');
         return null;
       } finally {
         authClient.close();
       }
     } catch (e) {
-      Logger.e('Error in _downloadFile: $e');
+      Logger.d('Error in _downloadFile: $e');
       return null;
     }
   }

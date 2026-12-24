@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_animations.dart';
 import 'package:xceleration/core/utils/enums.dart' hide EventTypes;
 import 'package:xceleration/shared/models/database/master_race.dart';
 import '../controller/race_screen_controller.dart';
@@ -184,16 +183,7 @@ class _RaceScreenContent extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (state.flowState != Race.FLOW_FINISHED) ...[
-                  // Folded away on the runners page, which has its own bar
-                  // back to the race, so the list gets the room.
-                  AnimatedSize(
-                    duration: AppAnimations.standard,
-                    curve: AppAnimations.spring,
-                    alignment: Alignment.topCenter,
-                    child: state.showingRunners
-                        ? const SizedBox(width: double.infinity)
-                        : RaceHeader(controller: controller),
-                  ),
+                  RaceHeader(controller: controller),
                   Expanded(
                     child: SlidingPageView(
                       showSecondPage: state.showingRunners,
@@ -214,7 +204,6 @@ class _RaceScreenContent extends StatelessWidget {
                             return TeamsAndRunnersManagementWidget(
                               masterRace: masterRace,
                               showHeader: true,
-                              backLabel: controller.race.raceName,
                               onBack: () => controller
                                   .navigateToRaceDetails(context)
                                   .catchError((e) => debugPrint('$e')),
@@ -244,17 +233,14 @@ class _RaceScreenContent extends StatelessWidget {
           right: 0,
           bottom: 0,
           child: Selector<RaceScreenController,
-              ({bool hasUnsaved, bool runnersEmpty, String flowState, bool showingRunners})>(
+              ({bool hasUnsaved, bool runnersEmpty, String flowState})>(
             selector: (_, c) => (
               hasUnsaved: c.form.hasUnsavedChanges,
               runnersEmpty: c.raceRunners.isEmpty,
               flowState: c.flowState,
-              showingRunners: c.showingRunnersManagement,
             ),
-            builder: (_, state, _) {
-              if (state.showingRunners) return const SizedBox.shrink();
-              return UnsavedChangesBar(controller: controller);
-            },
+            builder: (_, __, ___) =>
+                UnsavedChangesBar(controller: controller),
           ),
         ),
       ],

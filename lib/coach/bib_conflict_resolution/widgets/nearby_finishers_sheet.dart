@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../model/bib_conflict.dart';
+import '../mock/conflict_mock_data.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_animations.dart';
@@ -15,12 +15,10 @@ import '../utils/ordinal.dart';
 /// conflict row fill edge-to-edge without any layout tricks.
 void showNearbySheet(
   BuildContext context, {
-  required List<NearbyFinisher> entries,
+  required List<MockFinishEntry> entries,
   required int conflictPosition,
-  required String conflictBib,
-  String? conflictTime,
-  String conflictLabel = 'Unknown runner',
-  List<NearbyFinisher> allFinishers = const [],
+  required int conflictBib,
+  required String conflictTime,
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
   showModalBottomSheet<void>(
@@ -51,13 +49,11 @@ void showNearbySheet(
                 ),
               ),
               Flexible(
-                child: _NearbyOrAll(
-                  nearby: entries,
-                  all: allFinishers,
+                child: NearbyFinishersSheet(
+                  entries: entries,
                   conflictPosition: conflictPosition,
                   conflictBib: conflictBib,
                   conflictTime: conflictTime,
-                  conflictLabel: conflictLabel,
                 ),
               ),
             ],
@@ -68,61 +64,6 @@ void showNearbySheet(
   ).then((_) => FocusManager.instance.primaryFocus?.unfocus());
 }
 
-/// The finishers around the conflict, with "Show all finishers" for the
-/// whole finish list when a few either side are not enough.
-class _NearbyOrAll extends StatefulWidget {
-  const _NearbyOrAll({
-    required this.nearby,
-    required this.all,
-    required this.conflictPosition,
-    required this.conflictBib,
-    required this.conflictTime,
-    required this.conflictLabel,
-  });
-
-  final List<NearbyFinisher> nearby;
-  final List<NearbyFinisher> all;
-  final int conflictPosition;
-  final String conflictBib;
-  final String? conflictTime;
-  final String conflictLabel;
-
-  @override
-  State<_NearbyOrAll> createState() => _NearbyOrAllState();
-}
-
-class _NearbyOrAllState extends State<_NearbyOrAll> {
-  bool _showAll = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final canShowMore = widget.all.length > widget.nearby.length;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          child: NearbyFinishersSheet(
-            key: ValueKey(_showAll),
-            entries: _showAll ? widget.all : widget.nearby,
-            conflictPosition: widget.conflictPosition,
-            conflictBib: widget.conflictBib,
-            conflictTime: widget.conflictTime,
-            conflictLabel: widget.conflictLabel,
-            windowSize: _showAll ? null : NearbyFinishersSheet.nearbyWindow,
-          ),
-        ),
-        if (canShowMore)
-          TextButton(
-            onPressed: () => setState(() => _showAll = !_showAll),
-            child: Text(_showAll
-                ? 'Show only nearby finishers'
-                : 'Show all ${widget.all.length} finishers'),
-          ),
-      ],
-    );
-  }
-}
-
 /// Scrollable list of finishers surrounding a conflict position.
 /// The conflict's own row is highlighted with a full-width salmon background.
 class NearbyFinishersSheet extends StatelessWidget {
@@ -131,50 +72,38 @@ class NearbyFinishersSheet extends StatelessWidget {
     required this.entries,
     required this.conflictPosition,
     required this.conflictBib,
-    this.conflictTime,
-    this.conflictLabel = 'Unknown runner',
-    this.windowSize = nearbyWindow,
+    required this.conflictTime,
   });
 
-  final List<NearbyFinisher> entries;
-
-  /// How many either side to show, or null for every entry.
-  final int? windowSize;
-
-  static const nearbyWindow = 4;
+  final List<MockFinishEntry> entries;
   final int conflictPosition;
-  final String conflictBib;
+  final int conflictBib;
+  final String conflictTime;
 
-  /// Null when the Timer has not settled that place.
-  final String? conflictTime;
-
-  /// What the disputed row says in place of a runner's name.
-  final String conflictLabel;
+  static const _windowSize = 4;
 
   @override
   Widget build(BuildContext context) {
     // Take the 4 closest entries above and 4 closest below the conflict position.
-    final window = windowSize ?? entries.length;
-    final above = (entries.where((e) => e.place < conflictPosition).toList()
-          ..sort((a, b) => b.place.compareTo(a.place)))
-        .take(window)
+    final above = (entries.where((e) => e.position < conflictPosition).toList()
+          ..sort((a, b) => b.position.compareTo(a.position)))
+        .take(_windowSize)
         .toList()
         .reversed
         .toList();
-    final below = (entries.where((e) => e.place > conflictPosition).toList()
-          ..sort((a, b) => a.place.compareTo(b.place)))
-        .take(window)
+    final below = (entries.where((e) => e.position > conflictPosition).toList()
+          ..sort((a, b) => a.position.compareTo(b.position)))
+        .take(_windowSize)
         .toList();
 
     final allRows = <(int, Widget)>[
-      for (final e in [...above, ...below]) (e.place, _FinisherRow(entry: e)),
+      for (final e in [...above, ...below]) (e.position, _FinisherRow(entry: e)),
       (
         conflictPosition,
         _ConflictFinisherRow(
           position: conflictPosition,
           bib: conflictBib,
           time: conflictTime,
-          label: conflictLabel,
         ),
       ),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
@@ -270,7 +199,7 @@ class _AnimatedListItemState extends State<_AnimatedListItem>
 class _FinisherRow extends StatelessWidget {
   const _FinisherRow({required this.entry});
 
-  final NearbyFinisher entry;
+  final MockFinishEntry entry;
 
   @override
   Widget build(BuildContext context) {
@@ -284,7 +213,7 @@ class _FinisherRow extends StatelessWidget {
           SizedBox(
             width: 36,
             child: Text(
-              ordinal(entry.place),
+              ordinal(entry.position),
               style: AppTypography.caption.copyWith(color: AppColors.mediumColor),
             ),
           ),
@@ -293,7 +222,7 @@ class _FinisherRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(entry.name, style: AppTypography.smallBodySemibold),
+                Text(entry.runnerName, style: AppTypography.smallBodySemibold),
                 Text(
                   entry.team,
                   style: AppTypography.caption.copyWith(color: AppColors.mediumColor),
@@ -305,7 +234,7 @@ class _FinisherRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                entry.time ?? '—',
+                entry.formattedTime,
                 style: AppTypography.smallBodySemibold.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -326,14 +255,12 @@ class _ConflictFinisherRow extends StatelessWidget {
   const _ConflictFinisherRow({
     required this.position,
     required this.bib,
-    this.time,
-    required this.label,
+    required this.time,
   });
 
   final int position;
-  final String bib;
-  final String? time;
-  final String label;
+  final int bib;
+  final String time;
 
   @override
   Widget build(BuildContext context) {
@@ -359,7 +286,7 @@ class _ConflictFinisherRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: AppTypography.smallBodySemibold),
+                Text('Unknown runner', style: AppTypography.smallBodySemibold),
               ],
             ),
           ),
@@ -367,7 +294,7 @@ class _ConflictFinisherRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                time ?? '—',
+                time,
                 style: AppTypography.smallBodySemibold.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),

@@ -1,4 +1,3 @@
-import '../../shared/models/race_stage.dart';
 import 'package:flutter/material.dart';
 import '../../shared/models/database/race.dart';
 import '../theme/app_border_radius.dart';
@@ -16,7 +15,22 @@ class StatusBadge extends StatelessWidget {
 
   final String flowState;
 
-  static Color _colorFor(String flowState) => RaceStage.of(flowState).color;
+  static Color _colorFor(String flowState) {
+    switch (flowState) {
+      case Race.FLOW_SETUP:
+      case Race.FLOW_SETUP_COMPLETED:
+        return AppColors.statusSetup;
+      case Race.FLOW_PRE_RACE:
+      case Race.FLOW_PRE_RACE_COMPLETED:
+        return AppColors.statusPreRace;
+      case Race.FLOW_POST_RACE:
+        return AppColors.statusPostRace;
+      case Race.FLOW_FINISHED:
+        return AppColors.statusFinished;
+      default:
+        return AppColors.mediumColor;
+    }
+  }
 
   static IconData _iconFor(String flowState) {
     switch (flowState) {
@@ -32,6 +46,25 @@ class StatusBadge extends StatelessWidget {
         return Icons.check_circle_outline;
       default:
         return Icons.help_outline;
+    }
+  }
+
+  static String _labelFor(String flowState) {
+    switch (flowState) {
+      case Race.FLOW_SETUP:
+        return 'Setting Up';
+      case Race.FLOW_SETUP_COMPLETED:
+        return 'Ready to Share';
+      case Race.FLOW_PRE_RACE:
+        return 'Sharing Race';
+      case Race.FLOW_PRE_RACE_COMPLETED:
+        return 'Ready for Results';
+      case Race.FLOW_POST_RACE:
+        return 'Processing Results';
+      case Race.FLOW_FINISHED:
+        return 'Race Complete';
+      default:
+        return 'Unknown';
     }
   }
 
@@ -58,7 +91,7 @@ class StatusBadge extends StatelessWidget {
           Icon(_iconFor(flowState), size: AppSpacing.md, color: color),
           const SizedBox(width: AppSpacing.xs),
           Text(
-            RaceStage.of(flowState).badge,
+            _labelFor(flowState),
             style: AppTypography.smallBodySemibold.copyWith(color: color),
           ),
         ],

@@ -19,9 +19,10 @@ Use the `mcp__linear__*` tools (e.g. `mcp__linear__get_issue`, `mcp__linear__sav
 
 ## The Agent's Role
 
-The agent reads the issue, implements the work, commits, pushes, and updates the PR description. That's it.
+The agent reads the issue, implements the work, commits, pushes, and updates the PR description.
 
-**The agent never marks issues Done.** That is the user's step, triggered via `/done` after reviewing the work.
+- **Subissues** — the agent marks them Done automatically after pushing. No `/done` needed from the user.
+- **Top-level issues** — the agent never marks these Done. That is the user's step, triggered via `/done` after reviewing the work.
 
 ---
 
@@ -31,18 +32,13 @@ The agent reads the issue, implements the work, commits, pushes, and updates the
 - The user asks to create an issue → follow the creation rules below
 - A significant unexpected blocker is hit → add a comment before stopping
 
-The only status changes the agent makes are:
-
-- **In Progress** — set this when starting work on an issue
-- **Done** is always the user's step via `/done`
-
-Do not move issues to In Review or any other status.
+Do not move issues through statuses (In Progress, In Review, etc.) except for the Done transition described above.
 
 ---
 
 ## Starting Work on an Issue
 
-Read the issue carefully using `mcp__linear__get_issue`. Then immediately mark it **In Progress** using `mcp__linear__save_issue` (set the status to "In Progress"). Check whether it has a parent issue.
+Read the issue carefully using `mcp__linear__get_issue`. Check whether it has a parent issue.
 
 - **If it has a parent** — it is a subissue. The worktree already exists for the parent. Work within the current worktree; do not create a new one.
 - **If it has no parent** — it is a top-level issue. The worktree was created by `start_issue.py` and the branch name is the issue ID.
@@ -128,15 +124,19 @@ Use subissues when a large or complex problem requires multiple distinct steps o
 
 ### Completing Subissues
 
-All subissues share the parent's worktree and branch. When finished with a subissue, push the commits and update the PR description as normal, then remind the user to run `/done XCE-101` (with the subissue ID) to mark it Done. The worktree stays open.
+All subissues share the parent's worktree and branch. When finished with a subissue:
 
-Once the user has marked all subissues Done, they run `/done` (no argument, or with the parent issue ID) to mark the parent Done and close the worktree.
+1. Push the commits and update the PR description as normal.
+2. **Immediately mark the subissue Done** using `mcp__linear__save_issue` — do not wait for the user to run `/done`. The worktree stays open.
+3. Tell the user the subissue is marked Done and the worktree remains open for remaining subissues.
+
+Once all subissues are Done, the user runs `/done` (no argument, or with the parent issue ID) to mark the parent Done and close the worktree.
 
 ---
 
 ## What Not to Do
 
 - Don't create issues for things already in scope of the current issue
-- Don't move issues to In Review or any other status — only In Progress (on start) is the agent's to set
+- Don't move issues through statuses other than Done
 - Don't post comments just to say work is in progress
-- Don't mark any issue Done — that is always the user's step via `/done`
+- Don't mark top-level issues Done — that is always the user's step via `/done`

@@ -134,7 +134,7 @@ class SectionHeaderWidget extends StatelessWidget {
               ],
             ),
           ),
-          ?trailing,
+          if (trailing != null) trailing!,
         ],
       ),
     );

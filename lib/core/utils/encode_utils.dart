@@ -39,12 +39,11 @@ class BibEncodeUtils {
     final bibData = await Future.wait(raceParticipants.map((runner) async {
       final raceRunner =
           await masterRace.getRaceRunnerFromRaceParticipant(runner);
-      return raceRunner == null ? null : BibDatum.fromRaceRunner(raceRunner);
+      if (raceRunner == null) return '';
+      return BibDatum.fromRaceRunner(raceRunner);
     }));
 
-    // Skip participants whose runner is missing. Returning '' for them and
-    // casting to BibDatum threw, so sharing the roster failed outright.
-    return getEncodedBibData(bibData.whereType<BibDatum>().toList());
+    return getEncodedBibData(bibData.cast<BibDatum>());
   }
 
   static Future<String> getEncodedBibData(List<BibDatum> bibData) async {

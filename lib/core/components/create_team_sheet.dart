@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
-import '../app_error.dart';
 import '../repositories/i_team_repository.dart';
 import '../services/service_locator.dart';
 import '../theme/app_animations.dart';
@@ -15,7 +14,7 @@ import '../../shared/models/database/team.dart';
 
 class CreateTeamSheet extends StatefulWidget {
   final IMasterRaceResolver masterRace;
-  final Future<AppError?> Function(Team) createTeam;
+  final Future<void> Function(Team) createTeam;
 
   const CreateTeamSheet({
     super.key,
@@ -195,17 +194,11 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
     setState(() {
       _isCreating = true;
     });
-    final error = await widget.createTeam(team);
+    await widget.createTeam(team);
     if (!mounted) return; // Parent may have popped the sheet in the callback
     setState(() {
       _isCreating = false;
     });
-    if (error != null) {
-      // Keep the sheet open with the reason on the field, rather than closing
-      // as though the team had been made.
-      setState(() => _teamNameError = error.userMessage);
-      return;
-    }
     if (Navigator.of(context).canPop()) {
       Navigator.of(context).pop(team);
     }

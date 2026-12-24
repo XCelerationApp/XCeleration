@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:xceleration/core/app_error.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
 import 'package:xceleration/coach/runners_management_screen/controller/runners_management_controller.dart';
@@ -55,8 +54,6 @@ void main() {
   setUp(() {
     mockMasterRace = MockMasterRace();
     mockRunners = MockIRunnerRepository();
-    // Runners have no saved results unless a test says otherwise.
-    when(mockRunners.countRaceResults(any)).thenAnswer((_) async => 0);
     mockTeams = MockITeamRepository();
     mockRaces = MockIRaceRepository();
 
@@ -119,11 +116,43 @@ void main() {
 
     // -------------------------------------------------------------------------
     group('filterRaceRunners', () {
-      test('searches every attribute at once', () async {
+      test('calls searchRaceRunners with all for default searchAttribute', () async {
         controller.filterRaceRunners('alice');
         await Future.delayed(Duration.zero);
 
         verify(mockMasterRace.searchRaceRunners('alice', 'all')).called(greaterThanOrEqualTo(1));
+      });
+
+      test('maps Bib Number searchAttribute to bib', () async {
+        controller.searchAttribute = 'Bib Number';
+        controller.filterRaceRunners('101');
+        await Future.delayed(Duration.zero);
+
+        verify(mockMasterRace.searchRaceRunners('101', 'bib')).called(greaterThanOrEqualTo(1));
+      });
+
+      test('maps Name searchAttribute to name', () async {
+        controller.searchAttribute = 'Name';
+        controller.filterRaceRunners('alice');
+        await Future.delayed(Duration.zero);
+
+        verify(mockMasterRace.searchRaceRunners('alice', 'name')).called(greaterThanOrEqualTo(1));
+      });
+
+      test('maps Grade searchAttribute to grade', () async {
+        controller.searchAttribute = 'Grade';
+        controller.filterRaceRunners('10');
+        await Future.delayed(Duration.zero);
+
+        verify(mockMasterRace.searchRaceRunners('10', 'grade')).called(greaterThanOrEqualTo(1));
+      });
+
+      test('maps Team searchAttribute to team', () async {
+        controller.searchAttribute = 'Team';
+        controller.filterRaceRunners('Team A');
+        await Future.delayed(Duration.zero);
+
+        verify(mockMasterRace.searchRaceRunners('Team A', 'team')).called(greaterThanOrEqualTo(1));
       });
     });
 
@@ -176,26 +205,13 @@ void main() {
         verifyNever(mockTeams.createTeam(any));
       });
 
-      test('says so when the name is already taken', () async {
-        // Names are unique across the whole app, so this happens to a coach
-        // who already has the name on another race.
+      test('does nothing when team already exists', () async {
         const existingTeam = Team(teamId: 1, name: 'Team A', abbreviation: 'TA');
         when(mockMasterRace.getTeamByName('Team A')).thenAnswer((_) async => existingTeam);
 
-        final error = await controller
-            .createTeam(const Team(name: 'Team A', abbreviation: 'TA'));
+        await controller.createTeam(const Team(name: 'Team A', abbreviation: 'TA'));
 
         verifyNever(mockTeams.createTeam(any));
-        expect(error, isNotNull,
-            reason: 'the sheet used to close as though it had worked');
-        expect(error!.userMessage, contains('Team A'));
-      });
-
-      test('says so when the name is blank', () async {
-        final error = await controller.createTeam(const Team(name: '  '));
-
-        verifyNever(mockTeams.createTeam(any));
-        expect(error, isNotNull);
       });
 
       test('creates team and adds team participant when team does not exist', () async {
@@ -203,14 +219,13 @@ void main() {
         when(mockTeams.createTeam(any)).thenAnswer((_) async => 2);
         when(mockMasterRace.addTeamParticipant(any)).thenAnswer((_) async {});
 
-        final error = await controller.createTeam(const Team(
+        await controller.createTeam(const Team(
           teamId: 2,
           name: 'New Team',
           abbreviation: 'NT',
           color: Color(0xFF2196F3),
         ));
 
-        expect(error, isNull, reason: 'success reports no error');
         verify(mockTeams.createTeam(any)).called(1);
         verify(mockMasterRace.addTeamParticipant(any)).called(1);
 
@@ -301,29 +316,6 @@ void main() {
           verify(mockRunners.updateRunner(any)).called(1);
           // Old distinct runner (1) was deleted globally
           verify(mockRunners.deleteRunnerEverywhere(1)).called(1);
-        });
-
-        testWidgets('refuses the merge, changing nothing, when the edited runner has results',
-            (tester) async {
-          // Deleting the edited runner would cascade away their results.
-          final ctx = await _buildContext(tester);
-          final editedRunner = RaceRunner(
-            raceId: 1,
-            runner: Runner(runnerId: 1, name: 'Dave', bibNumber: '404', grade: 10),
-            team: testTeam,
-          );
-          when(mockRunners.getRunnerByBib('404')).thenAnswer((_) async =>
-              Runner(runnerId: 9, name: 'Eve', bibNumber: '404', grade: 11));
-          when(mockRunners.countRaceResults(1)).thenAnswer((_) async => 3);
-
-          await expectLater(
-            controller.handleRunnerSubmission(ctx, editedRunner),
-            throwsA(isA<DataInUseException>()),
-          );
-
-          verifyNever(mockRunners.updateRunner(any));
-          verifyNever(mockRunners.deleteRunnerEverywhere(any));
-          verifyNever(mockMasterRace.removeRaceParticipant(any));
         });
       });
     });

@@ -38,12 +38,11 @@ class Protocol implements ProtocolInterface {
 
   final Map<String, Map<int, Package>> _receivedPackages =
       {}; // Map of device ID to their packages
-  // Keyed by device and packet number: every transfer numbers its packets
-  // from 1, so the same number can be in flight to several devices at once.
-  final Map<String, _TransmissionState> _pendingTransmissions = {};
+  final Map<int, _TransmissionState> _pendingTransmissions = {};
   final StreamController<void> _terminationController =
       StreamController<void>.broadcast();
 
+  int _sequenceNumber = 0;
   final List<String> _finishedDevices = [];
   bool _isTerminated = false;
   final Map<String, int> _finishSequenceNumbers = {};
@@ -98,7 +97,7 @@ class Protocol implements ProtocolInterface {
     Logger.d(
         'Received acknowledgment for package ${package.number} from device $senderId');
 
-    final state = _pendingTransmissions[_transmissionKey(senderId, package.number)];
+    final state = _pendingTransmissions[package.number];
     if (state != null && !state.completer.isCompleted) {
       state.completer.complete();
     }
@@ -163,9 +162,6 @@ class Protocol implements ProtocolInterface {
     }
   }
 
-  static String _transmissionKey(String deviceId, int packageNumber) =>
-      '$deviceId:$packageNumber';
-
   bool _isDeviceConnected(String senderId) {
     final device = connectedDevices[senderId];
     return device != null;
@@ -183,8 +179,7 @@ class Protocol implements ProtocolInterface {
     }
 
     final state = _TransmissionState();
-    final transmissionKey = _transmissionKey(senderId, package.number);
-    _pendingTransmissions[transmissionKey] = state;
+    _pendingTransmissions[package.number] = state;
 
     Future<void> attemptSend() async {
       try {
@@ -217,14 +212,7 @@ class Protocol implements ProtocolInterface {
             final retryTime = DateTime.now();
             Logger.d(
                 '[${retryTime.toString()}] Retrying package ${package.number} (attempt ${state.retryCount + 1})');
-            // A retry runs in a timer, where a throw went uncaught when the
-            // phone had disconnected: end the send with the error instead.
-            try {
-              await attemptSend();
-            } catch (e) {
-              if (!state.completer.isCompleted) state.completer.completeError(e);
-              return;
-            }
+            await attemptSend();
             scheduleRetry();
           } else {
             final failTime = DateTime.now();
@@ -239,7 +227,7 @@ class Protocol implements ProtocolInterface {
 
     void cleanup() {
       state.retryTimer?.cancel();
-      _pendingTransmissions.remove(transmissionKey);
+      _pendingTransmissions.remove(package.number);
     }
 
     Logger.d(
@@ -306,12 +294,10 @@ class Protocol implements ProtocolInterface {
       }
       Logger.d('Split data into ${chunks.length} chunks');
 
-      // The receiver expects DATA packets numbered 1..n and FIN n+1 for each
-      // transfer, so numbering restarts here rather than continuing from any
-      // earlier transfer this Protocol made to another device.
       for (var i = 0; i < chunks.length; i++) {
+        _sequenceNumber++;
         final package = Package(
-          number: i + 1,
+          number: _sequenceNumber,
           type: 'DATA',
           data: chunks[i],
         );
@@ -319,7 +305,7 @@ class Protocol implements ProtocolInterface {
         await _sendPackageWithRetry(package, senderId);
       }
 
-      _finishSequenceNumbers[senderId] = chunks.length + 1;
+      _finishSequenceNumbers[senderId] = _sequenceNumber + 1;
       final finPackage = Package(
         number: _finishSequenceNumbers[senderId]!,
         type: 'FIN',
@@ -580,25 +566,6 @@ class Protocol implements ProtocolInterface {
     // In a more sophisticated implementation, we would track device-specific transmissions
   }
 
-  /// Makes a terminated protocol usable again, as Try again needs after a
-  /// time-out: terminating used to be for good, so Try again always failed.
-  /// Sends still waiting for an answer are ended first.
-  void restart() {
-    for (final state in _pendingTransmissions.values) {
-      state.retryTimer?.cancel();
-      if (!state.completer.isCompleted) {
-        state.completer
-            .completeError(ProtocolTerminatedException('Protocol restarted'));
-      }
-    }
-    _pendingTransmissions.clear();
-    _receivedPackages.clear();
-    _finishedDevices.clear();
-    _finishSequenceNumbers.clear();
-    connectedDevices.clear();
-    _isTerminated = false;
-  }
-
   void clear() {
     for (var state in _pendingTransmissions.values) {
       state.retryTimer?.cancel();
@@ -606,6 +573,7 @@ class Protocol implements ProtocolInterface {
 
     _pendingTransmissions.clear();
     _receivedPackages.clear();
+    _sequenceNumber = 0;
     _finishedDevices.clear();
     _finishSequenceNumbers.clear();
   }

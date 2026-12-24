@@ -147,7 +147,7 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
             final svc = DeviceConnectionService(
               devices,
               'wirelessconn',
-              getDeviceWireName(devices.currentDeviceName),
+              getDeviceNameString(devices.currentDeviceName),
               devices.currentDeviceType,
               NearbyConnections(),
             );
@@ -173,13 +173,22 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
   }
 
   Future<void> _deleteRace(int raceId, String raceName) async {
-    final confirmed = await DialogUtils.showConfirmationDialog(
-      context,
-      title: 'Delete Race?',
-      content: 'This deletes "$raceName" from this phone.',
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
-      destructive: true,
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Race'),
+        content: Text('Are you sure you want to delete "$raceName"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
     );
 
     if (confirmed == true) {
@@ -202,7 +211,7 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
       body: Column(
         children: [
           AppHeader(
-            title: 'Spectator',
+            title: 'My Races',
             currentRole: role_enums.Role.spectator,
             tutorialManager: _tutorialManager,
             onRoleTap: () => RoleSelectorSheet.showRoleSelection(
@@ -238,7 +247,7 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
                                 ),
                                 SizedBox(height: 8),
                                 Text(
-                                  'Tap Receive Race to get a race from a nearby Results Manager or spectator.',
+                                  'Tap Receive Race to get a race from a nearby coach or spectator.',
                                   style: TextStyle(
                                       fontSize: 14, color: Colors.black54),
                                   textAlign: TextAlign.center,
@@ -307,13 +316,13 @@ class _SpectatorRacesScreenState extends State<SpectatorRacesScreen> {
                               color: AppColors.primaryColor),
                         ),
                         title: const Text(
-                          'Results Manager',
+                          'Coach',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             fontSize: 16,
                           ),
                         ),
-                        subtitle: const Text('Receive race from the Results Manager'),
+                        subtitle: const Text('Receive race from a coach'),
                         onTap: () => Navigator.of(context).pop(false),
                       ),
                       Divider(height: 1, color: Colors.grey.shade200),

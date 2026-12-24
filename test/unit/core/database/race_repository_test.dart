@@ -35,16 +35,6 @@ class _InMemoryConnectionProvider implements IDatabaseConnectionProvider {
   Future<void> deleteDatabase() async {
     _db = null;
   }
-
-  @override
-  Future<void> openForUser(String userId) async {
-    // The in-memory database is not per user; opening is a no-op.
-    await database;
-  }
-
-  @override
-  Future<void> deleteUserData(String userId) async => deleteDatabase();
-
 }
 
 void main() {
@@ -104,63 +94,6 @@ void main() {
       );
 
   group('RaceRepository', () {
-    group('updated_at stamps', () {
-      Future<String> raceUpdatedAt(int id) async => (await (await connProvider
-                  .database)
-              .query('races', where: 'race_id = ?', whereArgs: [id]))
-          .single['updated_at'] as String;
-
-      Future<String> participantUpdatedAt(int raceId, int runnerId) async =>
-          (await (await connProvider.database).query('race_participants',
-                  where: 'race_id = ? AND runner_id = ?',
-                  whereArgs: [raceId, runnerId]))
-              .single['updated_at'] as String;
-
-      test('createRace stamps updated_at in UTC', () async {
-        final id = await repo.createRace(validRace());
-        expect(await raceUpdatedAt(id), endsWith('Z'));
-      });
-
-      test('updateRaceFlowState stamps updated_at in UTC', () async {
-        final id = await repo.createRace(validRace());
-        await repo.updateRaceFlowState(id, Race.FLOW_PRE_RACE);
-        expect(await raceUpdatedAt(id), endsWith('Z'));
-      });
-
-      test('addRaceParticipant stamps updated_at in UTC', () async {
-        final raceId = await repo.createRace(validRace());
-        final runnerId = await insertRunner();
-        final teamId = await insertTeam('Eagles');
-        await repo.addRaceParticipant(
-            RaceParticipant(raceId: raceId, runnerId: runnerId, teamId: teamId));
-        expect(await participantUpdatedAt(raceId, runnerId), endsWith('Z'));
-      });
-
-      test('updateRaceParticipant stamps updated_at in UTC', () async {
-        final raceId = await repo.createRace(validRace());
-        final runnerId = await insertRunner();
-        final t1 = await insertTeam('Eagles');
-        final t2 = await insertTeam('Hawks');
-        await repo.addRaceParticipant(
-            RaceParticipant(raceId: raceId, runnerId: runnerId, teamId: t1));
-        await repo.updateRaceParticipant(
-            RaceParticipant(raceId: raceId, runnerId: runnerId, teamId: t2));
-        expect(await participantUpdatedAt(raceId, runnerId), endsWith('Z'));
-      });
-
-      test('updateRaceParticipantTeam stamps updated_at in UTC', () async {
-        final raceId = await repo.createRace(validRace());
-        final runnerId = await insertRunner();
-        final t1 = await insertTeam('Eagles');
-        final t2 = await insertTeam('Hawks');
-        await repo.addRaceParticipant(
-            RaceParticipant(raceId: raceId, runnerId: runnerId, teamId: t1));
-        await repo.updateRaceParticipantTeam(
-            raceId: raceId, runnerId: runnerId, newTeamId: t2);
-        expect(await participantUpdatedAt(raceId, runnerId), endsWith('Z'));
-      });
-    });
-
     // =========================================================================
     // RACE CRUD
     // =========================================================================
@@ -282,35 +215,6 @@ void main() {
         expect(result, isNotNull);
       });
 
-      // Left unmarked, the row was never uploaded: every race on the server
-      // had runners but no teams.
-      test('marks it to be synced', () async {
-        final raceId = await repo.createRace(validRace());
-        final teamId = await insertTeam('Eagles');
-        await repo.addTeamParticipantToRace(
-            TeamParticipant(raceId: raceId, teamId: teamId));
-
-        final db = await connProvider.database;
-        final row = (await db.query('race_team_participation',
-                where: 'race_id = ? AND team_id = ?',
-                whereArgs: [raceId, teamId]))
-            .single;
-        expect(row['is_dirty'], 1);
-        expect(row['updated_at'], isNotNull);
-      });
-
-      test('adding a removed team again brings it back', () async {
-        final raceId = await repo.createRace(validRace());
-        final teamId = await insertTeam('Eagles');
-        final tp = TeamParticipant(raceId: raceId, teamId: teamId);
-        await repo.addTeamParticipantToRace(tp);
-        await repo.removeTeamParticipantFromRace(tp);
-
-        await repo.addTeamParticipantToRace(tp);
-
-        expect(await repo.getRaceTeamParticipant(tp), isNotNull);
-      });
-
       test('throws when team is already in the race', () async {
         final raceId = await repo.createRace(validRace());
         final teamId = await insertTeam('Eagles');
@@ -335,15 +239,11 @@ void main() {
         expect(await repo.getRaceTeamParticipant(tp), isNull);
       });
 
-      test('does nothing, without throwing, for a team not in the race',
-          () async {
-        // A team half removed by an older version (unlinked, runners left)
-        // must still be removable.
+      test('throws when team is not in the race', () async {
         final raceId = await repo.createRace(validRace());
         final teamId = await insertTeam('Eagles');
         final tp = TeamParticipant(raceId: raceId, teamId: teamId);
-        await repo.removeTeamParticipantFromRace(tp);
-        expect(await repo.getRaceTeamParticipant(tp), isNull);
+        expect(() => repo.removeTeamParticipantFromRace(tp), throwsException);
       });
     });
 

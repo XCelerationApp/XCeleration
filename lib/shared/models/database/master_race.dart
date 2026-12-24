@@ -108,10 +108,7 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
       return _teamRaceRunnersMap!;
     }
 
-    // Build into a local map and store it once complete. Writing into the
-    // field across the awaits below let a build started after a cache reset
-    // share the same map, so every runner was listed twice.
-    final map = <Team, List<RaceRunner>>{};
+    _teamRaceRunnersMap = {};
 
     // 1) Start with all teams participating in the race so teams with
     //    zero runners are still shown in the UI
@@ -119,7 +116,7 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
 
     final teamIdToTeam = {for (final t in teamsList) t.teamId: t};
     for (final team in teamsList) {
-      map[team] = [];
+      _teamRaceRunnersMap![team] = [];
     }
 
     // 2) Add runners, ensuring we use the same Team instance as in teamsList
@@ -127,11 +124,11 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
 
     for (final raceRunner in raceRunnersList) {
       final teamKey = teamIdToTeam[raceRunner.team.teamId] ?? raceRunner.team;
-      map[teamKey] ??= [];
-      map[teamKey]!.add(raceRunner);
+      _teamRaceRunnersMap![teamKey] ??= [];
+      _teamRaceRunnersMap![teamKey]!.add(raceRunner);
     }
 
-    return _teamRaceRunnersMap = map;
+    return _teamRaceRunnersMap!;
   }
 
   @override
@@ -352,23 +349,11 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
     notifyListeners();
   }
 
-  /// Replaces this race's results with [results].
-  ///
-  /// Used when results are (re)loaded from the assistants, so a reload after
-  /// a correction overwrites the previous results instead of being rejected
-  /// row by row as duplicates.
+  /// Save race results
   Future<void> saveResults(List<RaceResult> results) async {
-    final forThisRace = [
-      for (final result in results)
-        result.raceId == null ? result.copyWith(raceId: raceId) : result,
-    ];
-    if (forThisRace.any((result) => result.raceId != raceId)) {
-      throw Exception('Race result race ID does not match race ID');
+    for (final result in results) {
+      await addResult(result);
     }
-
-    await _resultsRepo.saveRaceResults(raceId, forThisRace);
-    _results = null;
-    notifyListeners();
   }
 
   // ============================================================================
@@ -509,11 +494,6 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
 
   @override
   Future<int> createRunner(Runner runner) => _runnerRepo.createRunner(runner);
-
-  /// Every runner saved on this phone, in any race or none. A bib belongs to
-  /// one saved runner at most, so a runner being added needs a bib none of
-  /// them has, unless they are that runner.
-  Future<List<Runner>> getAllSavedRunners() => _runnerRepo.getAllRunners();
 
   @override
   Future<void> addRunnerToTeam(int teamId, int runnerId) =>

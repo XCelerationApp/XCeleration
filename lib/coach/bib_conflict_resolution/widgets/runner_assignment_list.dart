@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
-import '../../../core/utils/grade_utils.dart';
 import 'package:provider/provider.dart';
 import 'package:xceleration/shared/models/database/race_runner.dart';
 import '../controller/conflict_resolution_controller.dart';
-import '../utils/runner_search.dart';
-import 'create_runner_tile.dart';
 import '../../../core/theme/app_animations.dart';
 import '../../../core/theme/app_border_radius.dart';
 import '../../../core/theme/app_colors.dart';
@@ -12,53 +9,32 @@ import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/typography.dart';
 
-/// Find Runner: the list used by both DuplicateStep2Card and UnknownBibCard
-/// to say who really finished at a place.
-///
-/// With nothing typed it lists the free runners, nearest bib first, by team.
-/// Typing searches them by name, forgiving typos, or by bib. The list ends
-/// with "Create new runner" (named from what was typed) for a runner who is
-/// not on the roster at all. Tapping a runner selects them, and tapping again
-/// unselects.
+/// Shared resolution list used by both DuplicateStep2Card and UnknownBibCard.
+/// Shows unassigned runners with school filter pills, team-grouped rows,
+/// and an expand-then-confirm interaction.
 class RunnerAssignmentList extends StatefulWidget {
   const RunnerAssignmentList({
     super.key,
     required this.targetBib,
     this.forbiddenBib,
     this.onAssign,
-    this.onCreateNew,
   });
 
-  /// The bib being resolved: the list starts with the nearest bib numbers,
-  /// since a mistyped bib is usually a digit or two out.
-  final String targetBib;
-  final String? forbiddenBib;
+  final int targetBib;
+  final int? forbiddenBib;
 
   /// Optional override for the assign action. When set, called instead of
   /// [ConflictResolutionController.prepareAssign] so callers can use a
   /// different controller method (e.g. [prepareAssignForDuplicate]).
   final void Function(RaceRunner runner, String label)? onAssign;
 
-  /// Offered at the end of the list when the runner is not on the roster,
-  /// with the name typed so far ('' if none).
-  final void Function(String typedName)? onCreateNew;
-
   @override
   State<RunnerAssignmentList> createState() => _RunnerAssignmentListState();
 }
 
 class _RunnerAssignmentListState extends State<RunnerAssignmentList> {
-  final _search = TextEditingController();
   String? _activeTeam; // null = "All"
   RaceRunner? _selectedRunner;
-
-  String get _query => _search.text.trim();
-
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
 
   List<RaceRunner> _filter(List<RaceRunner> runners) {
     if (_activeTeam == null) return runners;
@@ -73,131 +49,68 @@ class _RunnerAssignmentListState extends State<RunnerAssignmentList> {
     return map;
   }
 
-  bool _isSelected(RaceRunner runner) =>
-      _selectedRunner?.runner.bibNumber == runner.runner.bibNumber;
-
-  void _toggle(RaceRunner runner) => setState(
-      () => _selectedRunner = _isSelected(runner) ? null : runner);
-
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ConflictResolutionController>();
-    final candidates = controller.runnersNearBib(widget.targetBib);
-    final searching = _query.isNotEmpty;
+    final nearbyRunners = controller.runnersNearBib(widget.targetBib);
+    final teams = controller.teams;
+    final filtered = _filter(nearbyRunners);
+    final grouped = _groupByTeam(filtered);
 
+    // Build a flat list of typed item descriptors so ListView.builder can
+    // lazily construct only the widgets currently in view.
+    var rowIndex = 0;
     final items = <_ListItem>[];
-    if (searching) {
-      for (final runner in searchRunners<RaceRunner>(
-        candidates,
-        _query,
-        nameOf: (r) => r.runner.name ?? '',
-        bibOf: (r) => r.runner.bibNumber,
-      )) {
-        items.add(_RunnerRow(runner: runner));
-      }
-    } else {
-      final grouped = _groupByTeam(_filter(candidates));
-      for (final team in grouped.keys) {
-        items.add(_SectionHeader(team: team, count: grouped[team]!.length));
-        for (final runner in grouped[team]!) {
-          items.add(_RunnerRow(runner: runner));
-        }
+    for (final team in grouped.keys) {
+      items.add(_SectionHeader(team: team, count: grouped[team]!.length));
+      for (final runner in grouped[team]!) {
+        items.add(_RunnerRow(runner: runner, animIndex: rowIndex++));
       }
     }
-    // A name typed that is not a bib number names the new runner.
-    final typedName = RegExp(r'^\d+$').hasMatch(_query) ? '' : _query;
-    if (widget.onCreateNew != null) items.add(_CreateRow(name: typedName));
-
-    final noMatches = items.every((i) => i is! _RunnerRow);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          key: const ValueKey('find_runner_search'),
-          controller: _search,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          // Names are searched loosely already; iOS "correcting" a typed
-          // name ("avry" to "Avery") changed the search under the coach,
-          // and its suggestion bubble covered the first result.
-          autocorrect: false,
-          enableSuggestions: false,
-          // It searches as you type, so the key only closes the keyboard:
-          // "Done", not a search key that seemed to need pressing. Tapping
-          // outside or scrolling the list closes it too.
-          textInputAction: TextInputAction.done,
-          onTapOutside: (_) => FocusScope.of(context).unfocus(),
-          onChanged: (_) => setState(() => _selectedRunner = null),
-          decoration: InputDecoration(
-            hintText: 'Search by name or bib',
-            prefixIcon: const Icon(Icons.search, color: AppColors.mediumColor),
-            suffixIcon: searching
-                ? IconButton(
-                    tooltip: 'Clear search',
-                    icon: const Icon(Icons.close, color: AppColors.mediumColor),
-                    onPressed: () => setState(() {
-                      _search.clear();
-                      _selectedRunner = null;
-                    }),
-                  )
-                : null,
-            filled: true,
-            fillColor: AppColors.lightColor.withValues(alpha: AppOpacity.medium),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppBorderRadius.md),
-              borderSide: BorderSide.none,
-            ),
-            contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md, vertical: AppSpacing.md),
-          ),
+        _SchoolFilterPills(
+          teams: teams,
+          activeTeam: _activeTeam,
+          onChanged: (t) => setState(() {
+            _activeTeam = t;
+            _selectedRunner = null;
+          }),
         ),
-        if (!searching) ...[
-          const SizedBox(height: AppSpacing.md),
-          _SchoolFilterPills(
-            teams: controller.teams,
-            activeTeam: _activeTeam,
-            onChanged: (t) => setState(() {
-              _activeTeam = t;
-              _selectedRunner = null;
-            }),
-          ),
-        ],
-        const SizedBox(height: AppSpacing.sm),
-        if (noMatches)
-          _EmptyState(
-              message: searching
-                  ? 'No runner on the roster matches "$_query".'
-                  : candidates.isEmpty
-                      ? 'Every runner already has a finish.'
-                      : 'No runners from this school.'),
-        // Scrollable list, bounded so the button below stays visible.
+        const SizedBox(height: AppSpacing.md),
+        // Scrollable runner list — bounded so the CTA below stays visible.
         ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 400),
-          child: ListView.builder(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            shrinkWrap: true,
-            padding: EdgeInsets.zero,
-            itemCount: items.length,
-            itemBuilder: (_, i) => switch (items[i]) {
-              _SectionHeader(:final team, :final count) =>
-                _TeamSection(team: team, count: count),
-              _RunnerRow(:final runner) => _RunnerTile(
-                  key: ValueKey(runner.runner.bibNumber),
-                  runner: runner,
-                  isSelected: _isSelected(runner),
-                  onTap: () => _toggle(runner),
-                ),
-              _CreateRow(:final name) => CreateRunnerTile(
-                  name: name,
-                  onTap: () => widget.onCreateNew!(name),
-                ),
-            },
-          ),
+          constraints: const BoxConstraints(maxHeight: 440),
+          child: nearbyRunners.isEmpty
+              ? _EmptyState(message: 'No unassigned runners — create a new one.')
+              : filtered.isEmpty
+                  ? const _EmptyState(message: 'No runners from this school.')
+                  : ListView.builder(
+                      itemCount: items.length,
+                      itemBuilder: (_, i) {
+                        final item = items[i];
+                        return switch (item) {
+                          _SectionHeader(:final team, :final count) =>
+                            _TeamSection(team: team, count: count),
+                          _RunnerRow(:final runner, :final animIndex) =>
+                            _AnimatedRunnerRow(
+                              key: ValueKey(runner.runner.bibNumber),
+                              index: animIndex,
+                              runner: runner,
+                              isSelected: _selectedRunner?.runner.bibNumber ==
+                                  runner.runner.bibNumber,
+                              onSelect: () =>
+                                  setState(() => _selectedRunner = runner),
+                            ),
+                        };
+                      },
+                    ),
         ),
         const SizedBox(height: AppSpacing.sm),
-        // Outside the scroll so it stays visible once a runner is chosen.
+        // CTA lives outside the scroll so it stays visible when a runner is selected.
         AnimatedSwitcher(
           duration: AppAnimations.standard,
           child: _selectedRunner == null
@@ -205,7 +118,6 @@ class _RunnerAssignmentListState extends State<RunnerAssignmentList> {
               : _AssignCta(
                   key: ValueKey(_selectedRunner!.runner.bibNumber),
                   runnerName: _selectedRunner!.runner.name ?? '',
-                  onClear: () => setState(() => _selectedRunner = null),
                   onAssign: () {
                     final label = 'Bib #${widget.targetBib}';
                     if (widget.onAssign != null) {
@@ -234,13 +146,9 @@ final class _SectionHeader extends _ListItem {
 }
 
 final class _RunnerRow extends _ListItem {
-  _RunnerRow({required this.runner});
+  _RunnerRow({required this.runner, required this.animIndex});
   final RaceRunner runner;
-}
-
-final class _CreateRow extends _ListItem {
-  _CreateRow({required this.name});
-  final String name;
+  final int animIndex;
 }
 
 // ---------------------------------------------------------------------------
@@ -331,73 +239,126 @@ class _TeamSection extends StatelessWidget {
 
 // ---------------------------------------------------------------------------
 
-class _RunnerTile extends StatelessWidget {
-  const _RunnerTile({
+class _AnimatedRunnerRow extends StatefulWidget {
+  const _AnimatedRunnerRow({
     super.key,
+    required this.index,
     required this.runner,
     required this.isSelected,
-    required this.onTap,
+    required this.onSelect,
   });
 
+  final int index;
   final RaceRunner runner;
   final bool isSelected;
-  final VoidCallback onTap;
+  final VoidCallback onSelect;
+
+  @override
+  State<_AnimatedRunnerRow> createState() => _AnimatedRunnerRowState();
+}
+
+class _AnimatedRunnerRowState extends State<_AnimatedRunnerRow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  bool _expanded = false;
+
+  static const _revealMs = 350; // AppAnimations.reveal
+  static const _staggerMs = 40;
+
+  @override
+  void initState() {
+    super.initState();
+    final delayMs = widget.index * _staggerMs;
+    final totalMs = delayMs + _revealMs;
+    _controller = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: totalMs),
+    );
+    _opacity = CurvedAnimation(
+      parent: _controller,
+      curve: Interval(
+        totalMs > 0 ? delayMs / totalMs : 0.0,
+        1.0,
+        curve: AppAnimations.enter,
+      ),
+    );
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final grade = runner.runner.grade;
-    return Semantics(
-      button: true,
-      selected: isSelected,
+    final bibInt = int.parse(widget.runner.runner.bibNumber ?? '0');
+    return FadeTransition(
+      opacity: _opacity,
       child: GestureDetector(
-        onTap: onTap,
+        onTap: () {
+          if (_expanded && !widget.isSelected) {
+            widget.onSelect();
+          } else {
+            setState(() => _expanded = !_expanded);
+          }
+        },
         child: AnimatedContainer(
-          duration: AppAnimations.fast,
+          duration: AppAnimations.standard,
           margin: const EdgeInsets.only(bottom: AppSpacing.xs),
           padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
+            horizontal: AppSpacing.lg,
             vertical: AppSpacing.md,
           ),
           decoration: BoxDecoration(
-            color: isSelected ? AppColors.selectedRoleColor : Colors.white,
+            color: widget.isSelected ? AppColors.selectedRoleColor : Colors.white,
             borderRadius: BorderRadius.circular(AppBorderRadius.md),
             border: Border.all(
-              color: isSelected ? AppColors.primaryColor : AppColors.lightColor,
-              width: isSelected ? 1.5 : 1,
+              color: widget.isSelected ? AppColors.primaryColor : AppColors.lightColor,
             ),
           ),
-          child: Row(
+          child: Column(
             children: [
-              _BibAvatar(
-                bibNumber: runner.runner.bibNumber ?? '',
-                isSelected: isSelected,
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(runner.runner.name ?? '',
-                        style: AppTypography.smallBodySemibold),
-                    Text(
-                      [
-                        runner.team.name ?? '',
-                        if (grade != null) gradeLabel(grade),
-                      ].where((s) => s.isNotEmpty).join(' · '),
-                      style: AppTypography.caption
-                          .copyWith(color: AppColors.mediumColor),
+              Row(
+                children: [
+                  _BibAvatar(
+                    bibNumber: bibInt,
+                    isSelected: widget.isSelected,
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.runner.runner.name ?? '', style: AppTypography.smallBodySemibold),
+                        Text(
+                          widget.runner.team.name ?? '',
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.mediumColor,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  AnimatedRotation(
+                    turns: _expanded ? 0.5 : 0,
+                    duration: AppAnimations.fast,
+                    child: const Icon(
+                      Icons.keyboard_arrow_down,
+                      color: AppColors.mediumColor,
+                      size: 20,
+                    ),
+                  ),
+                ],
               ),
-              // A clear chosen / not chosen mark; tapping again unselects.
-              Icon(
-                isSelected
-                    ? Icons.check_circle
-                    : Icons.radio_button_unchecked,
-                color: isSelected
-                    ? AppColors.primaryColor
-                    : AppColors.mediumColor,
+              AnimatedSize(
+                duration: AppAnimations.standard,
+                curve: AppAnimations.spring,
+                child: _expanded
+                    ? _ExpandedDetail(runner: widget.runner, onSelect: widget.onSelect)
+                    : const SizedBox.shrink(),
               ),
             ],
           ),
@@ -409,30 +370,87 @@ class _RunnerTile extends StatelessWidget {
 
 // ---------------------------------------------------------------------------
 
+class _ExpandedDetail extends StatelessWidget {
+  const _ExpandedDetail({required this.runner, required this.onSelect});
+
+  final RaceRunner runner;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Row(
+        children: [
+          _chip('Grade ${runner.runner.grade ?? '—'}'),
+          const SizedBox(width: AppSpacing.xs),
+          _chip('Bib #${runner.runner.bibNumber ?? '—'}'),
+          const Spacer(),
+          ElevatedButton(
+            onPressed: onSelect,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryColor,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.xs,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppBorderRadius.sm),
+              ),
+            ),
+            child: Text(
+              'Select',
+              style: AppTypography.smallBodySemibold.copyWith(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.lightColor.withValues(alpha: AppOpacity.medium),
+        borderRadius: BorderRadius.circular(AppBorderRadius.xs),
+      ),
+      child: Text(
+        label,
+        style: AppTypography.caption.copyWith(color: AppColors.mediumColor),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+
 class _BibAvatar extends StatelessWidget {
   const _BibAvatar({required this.bibNumber, required this.isSelected});
 
-  final String bibNumber;
+  final int bibNumber;
   final bool isSelected;
 
   @override
   Widget build(BuildContext context) {
-    // A pill that grows with the bib, rather than a circle four digits
-    // spill out of.
     return AnimatedContainer(
       duration: AppAnimations.fast,
-      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      width: 36,
+      height: 36,
       decoration: BoxDecoration(
         color: isSelected
             ? AppColors.primaryColor
             : AppColors.primaryColor.withValues(alpha: AppOpacity.light),
-        borderRadius: BorderRadius.circular(AppBorderRadius.full),
+        shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
       child: Text(
-        bibNumber,
-        maxLines: 1,
+        '#$bibNumber',
         style: AppTypography.caption.copyWith(
           color: isSelected ? Colors.white : AppColors.primaryColor,
           fontWeight: FontWeight.w700,
@@ -445,45 +463,29 @@ class _BibAvatar extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _AssignCta extends StatelessWidget {
-  const _AssignCta({
-    super.key,
-    required this.runnerName,
-    required this.onAssign,
-    required this.onClear,
-  });
+  const _AssignCta({super.key, required this.runnerName, required this.onAssign});
 
   final String runnerName;
   final VoidCallback onAssign;
-  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        TextButton(onPressed: onClear, child: const Text('Clear')),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: GestureDetector(
-            onTap: onAssign,
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppColors.primaryColor, Color(0xFFFF7043)],
-                ),
-                borderRadius: BorderRadius.circular(AppBorderRadius.lg),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                'Assign $runnerName →',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.bodySemibold.copyWith(color: Colors.white),
-              ),
-            ),
+    return GestureDetector(
+      onTap: onAssign,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [AppColors.primaryColor, Color(0xFFFF7043)],
           ),
+          borderRadius: BorderRadius.circular(AppBorderRadius.lg),
         ),
-      ],
+        alignment: Alignment.center,
+        child: Text(
+          'Assign $runnerName →',
+          style: AppTypography.bodySemibold.copyWith(color: Colors.white),
+        ),
+      ),
     );
   }
 }

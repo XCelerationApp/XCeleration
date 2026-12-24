@@ -47,7 +47,7 @@ class QRConnectionController extends ChangeNotifier {
     final String rawData = _devices.getDevice(device)!.data!;
     Logger.d('Raw data: $rawData');
     final String qrData =
-        '${getDeviceWireName(_devices.currentDeviceName)}:$rawData';
+        '${getDeviceNameString(_devices.currentDeviceName)}:$rawData';
 
     final BuildContext sheetContext;
     final bool useRoot;
@@ -69,14 +69,6 @@ class QRConnectionController extends ChangeNotifier {
       body: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Text(
-              _scanHint,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 15, color: Color(0xFF606060)),
-            ),
-          ),
           QrImageView(
             data: qrData,
             version: QrVersions.auto,
@@ -85,19 +77,6 @@ class QRConnectionController extends ChangeNotifier {
         ],
       ),
     );
-  }
-
-  /// What to tap on the other phone to scan this code.
-  String get _scanHint {
-    if (_devices.currentDeviceName == DeviceName.coach) {
-      return _devices.toSpectator
-          ? 'On each spectator\'s phone, tap Receive Race, then Results Manager, '
-              'then Scan QR Code.'
-          : 'On each volunteer\'s phone, tap Get Race from Results Manager, then '
-              'Scan QR Code.';
-    }
-    return 'On the Results Manager\'s phone, tap Scan QR Code on the Load Results '
-        'page.';
   }
 
   Future<void> _scanQRCodes() async {

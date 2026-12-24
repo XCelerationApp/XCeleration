@@ -120,7 +120,7 @@ class _ReceiveRaceScreenState extends State<ReceiveRaceScreen> {
             Text(
               widget.fromSpectator
                   ? 'Searching for nearby spectators...\nThis will automatically connect and receive a race.'
-                  : 'Searching for a nearby Results Manager...\nThis will automatically connect and receive a race.',
+                  : 'Searching for nearby coaches...\nThis will automatically connect and receive a race.',
             ),
             const SizedBox(height: 16),
             WirelessConnectionWidget(
@@ -128,7 +128,7 @@ class _ReceiveRaceScreenState extends State<ReceiveRaceScreen> {
                 final svc = DeviceConnectionService(
                   devices,
                   'wirelessconn',
-                  getDeviceWireName(devices.currentDeviceName),
+                  getDeviceNameString(devices.currentDeviceName),
                   devices.currentDeviceType,
                   NearbyConnections(),
                 );
@@ -177,7 +177,7 @@ class ReceiveRacePreviewSheet extends StatelessWidget {
             final svc = DeviceConnectionService(
               devices,
               'wirelessconn',
-              getDeviceWireName(devices.currentDeviceName),
+              getDeviceNameString(devices.currentDeviceName),
               devices.currentDeviceType,
               NearbyConnections(),
             );

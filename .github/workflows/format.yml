@@ -3,11 +3,9 @@ name: Weekly Auto-Format
 on:
   schedule:
     - cron: '0 9 * * 1'  # Every Monday at 9am UTC
-  workflow_dispatch:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   format:
@@ -15,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout dev
-        uses: actions/checkout@v7
+        uses: actions/checkout@v6
         with:
           ref: dev
           fetch-depth: 0
@@ -23,7 +21,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.41.2'
+          flutter-version: '3.32.5'
           channel: 'stable'
           cache: true
 
@@ -45,22 +43,11 @@ jobs:
             git diff --stat
           fi
 
-      # dev is protected (PRs + status checks only), so open a PR instead of
-      # pushing to it directly.
-      - name: Open formatting PR
+      - name: Commit and push formatting changes
         if: steps.changes.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          branch="chore/auto-format"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$branch"
-          git add -u
+          git add -A
           git commit -m "Chore - Auto-format Dart files"
-          git push --force origin "$branch"
-          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
-            gh pr create --base dev --head "$branch" \
-              --title "Chore - Auto-format Dart files" \
-              --body "Weekly \`dart format\` run. PRs opened by GitHub Actions don't trigger CI on their own; close and reopen this PR to run the required checks."
-          fi
+          git push origin dev

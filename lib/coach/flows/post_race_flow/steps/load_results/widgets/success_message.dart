@@ -17,12 +17,12 @@ class SuccessMessage extends StatelessWidget {
     return Column(
       children: [
         Text(
-          'Results Loaded',
+          'Results Loaded Successfully',
           style: _titleStyle,
         ),
         const SizedBox(height: 8),
         Text(
-          'Tap Next to check them before saving.',
+          'Click next to save your results and view them in the race results.',
           style: _bodyStyle,
           textAlign: TextAlign.center,
         ),

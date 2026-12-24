@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_nearby_connections/flutter_nearby_connections.dart';
 import 'package:xceleration/core/services/device_connection_service.dart';
-import 'package:xceleration/core/services/screen_awake.dart';
 import 'package:xceleration/core/utils/connection_utils.dart';
 import 'package:xceleration/core/utils/data_protocol.dart';
 import 'package:xceleration/core/utils/enums.dart';
@@ -21,19 +20,6 @@ class WirelessConnectionController extends ChangeNotifier {
   Completer<void> _connectionCompleter = Completer<void>()..complete();
   bool _isDisposed = false;
 
-  /// Counts the connections made with each phone. A transfer from an older
-  /// connection that ends after a newer one began must not change what the
-  /// newer one shows.
-  final Map<DeviceName, int> _transferGeneration = {};
-
-  /// Transfers that failed in a row with each phone. It is looked for again
-  /// after each, until [maxFailedTransfers].
-  final Map<DeviceName, int> _failedTransfers = {};
-
-  /// Failed transfers in a row with one phone before it shows an error
-  /// instead of trying again.
-  static const maxFailedTransfers = 3;
-
   bool get isLoading => _isLoading;
   WirelessConnectionError? get wirelessConnectionError => _wirelessConnectionError;
   bool get hasError => _wirelessConnectionError != null;
@@ -49,17 +35,9 @@ class WirelessConnectionController extends ChangeNotifier {
         _devices = devices,
         _callback = callback;
 
-  /// How long to keep looking for the other phone. A volunteer may take a
-  /// while to open the right screen; a one-minute limit made the coach try
-  /// again after any wait.
-  static const searchTimeout = Duration(minutes: 10);
-
   Future<void> initialize() async {
     if (_isDisposed) return;
     _connectionCompleter = Completer<void>();
-    // iOS pauses the connection when the phone locks, so keep it awake while
-    // this screen is open.
-    ScreenAwake.set(true, reason: 'transfer');
 
     try {
       final checkResult =
@@ -100,7 +78,7 @@ class WirelessConnectionController extends ChangeNotifier {
         _startConnectionProcess();
       } catch (e) {
         if (_isDisposed) return;
-        Logger.e('Error initializing connection service: $e');
+        Logger.d('Error initializing connection service: $e');
         _wirelessConnectionError = WirelessConnectionError.unknown;
         _isLoading = false;
         notifyListeners();
@@ -113,19 +91,9 @@ class WirelessConnectionController extends ChangeNotifier {
     }
   }
 
-  /// Starts looking again after a time-out or error. The service and the
-  /// protocol are started again: they used to stay shut after a time-out,
-  /// so Try again always failed.
   Future<void> retry() async {
-    if (_isDisposed) return;
     _wirelessConnectionError = null;
     _isLoading = true;
-    _failedTransfers.clear();
-    _deviceConnectionService.stop();
-    _protocol.restart();
-    for (final device in _devices.otherDevices) {
-      if (!device.isFinished) device.status = ConnectionStatus.searching;
-    }
     notifyListeners();
     await initialize();
   }
@@ -144,14 +112,13 @@ class WirelessConnectionController extends ChangeNotifier {
         deviceFoundCallback: _deviceFoundCallback,
         deviceConnectingCallback: _deviceConnectingCallback,
         deviceConnectedCallback: _deviceConnectedCallback,
-        timeout: searchTimeout,
+        timeout: const Duration(seconds: 60),
         timeoutCallback: () async {
           if (_isDisposed) return;
           if (_devices.allDevicesFinished()) return;
           _wirelessConnectionError = WirelessConnectionError.timeout;
-          // Stopped, not disposed, so Try again can start them again.
-          _deviceConnectionService.stop();
-          _protocol.terminate();
+          _deviceConnectionService.dispose();
+          _protocol.dispose();
           if (!_connectionCompleter.isCompleted) {
             _connectionCompleter.complete();
           }
@@ -159,7 +126,7 @@ class WirelessConnectionController extends ChangeNotifier {
         },
       );
     } catch (e) {
-      Logger.e('Error monitoring devices: $e');
+      Logger.d('Error monitoring devices: $e');
     } finally {
       // Ensure we mark connection as complete when monitoring ends
       if (!_connectionCompleter.isCompleted) {
@@ -209,11 +176,6 @@ class WirelessConnectionController extends ChangeNotifier {
       return;
     }
 
-    final generation = (_transferGeneration[deviceName] ?? 0) + 1;
-    _transferGeneration[deviceName] = generation;
-    bool isCurrent() =>
-        !_isDisposed && _transferGeneration[deviceName] == generation;
-
     try {
       _protocol.addDevice(device);
 
@@ -259,7 +221,7 @@ class WirelessConnectionController extends ChangeNotifier {
         // Check if we should continue the transfer based on device status
         shouldContinueTransfer: () {
           // Only continue if the device's status is still in receiving/sending state
-          if (!isCurrent()) return false;
+          if (_isDisposed) return false;
           final deviceStatus = _devices.getDevice(deviceName)?.status;
           final expectedStatus = isBrowserDevice
               ? ConnectionStatus.receiving
@@ -272,13 +234,11 @@ class WirelessConnectionController extends ChangeNotifier {
         },
       );
 
-      // Skip updating UI if we're disposed, or a newer connection with this
-      // phone has taken over.
-      if (!isCurrent() || _connectionCompleter.isCompleted) return;
+      // Skip updating UI if we're disposed
+      if (_isDisposed || _connectionCompleter.isCompleted) return;
 
       switch (transferResult) {
         case Success(:final value):
-          _failedTransfers.remove(deviceName);
           // Update device status and data if we're a browser device (and received data)
           if (isBrowserDevice && value != null) {
             connectedDevice.data = value;
@@ -318,40 +278,21 @@ class WirelessConnectionController extends ChangeNotifier {
 
         case Failure(:final error):
           Logger.e('[WirelessConnectionController] ${error.originalException}');
-          await _recoverFromFailedTransfer(device, deviceName);
+          connectedDevice.status = ConnectionStatus.error;
       }
 
       // Clean up device from protocol
-      if (isCurrent()) _protocol.removeDevice(device.deviceId);
-    } catch (e) {
-      Logger.e('Error in connection: $e');
-      if (!isCurrent()) return;
       _protocol.removeDevice(device.deviceId);
-      await _recoverFromFailedTransfer(device, deviceName);
+    } catch (e) {
+      Logger.d('Error in connection: $e');
+      _protocol.removeDevice(device.deviceId);
+      _devices.getDevice(deviceName)?.status = ConnectionStatus.error;
     }
-  }
-
-  /// After a transfer fails, drops the connection and looks for the phone
-  /// again, so the two phones try once more by themselves. It used to show
-  /// an error with no way to retry but closing the screen. After
-  /// [maxFailedTransfers] in a row it shows the error.
-  Future<void> _recoverFromFailedTransfer(
-      Device device, DeviceName deviceName) async {
-    final connectedDevice = _devices.getDevice(deviceName);
-    if (connectedDevice == null || connectedDevice.isFinished) return;
-    final failures = (_failedTransfers[deviceName] ?? 0) + 1;
-    _failedTransfers[deviceName] = failures;
-    await _deviceConnectionService.disconnectDevice(device);
-    if (_isDisposed) return;
-    connectedDevice.status = failures >= maxFailedTransfers
-        ? ConnectionStatus.error
-        : ConnectionStatus.searching;
   }
 
   @override
   void dispose() {
     _isDisposed = true;
-    ScreenAwake.set(false, reason: 'transfer');
     if (_messageMonitorToken != null) {
       _deviceConnectionService.stopMessageMonitoring(_messageMonitorToken!);
     }

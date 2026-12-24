@@ -1,14 +1,55 @@
-import '../../../shared/models/race_stage.dart';
-import 'race_steps_bar.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_border_radius.dart';
 import '../../../core/theme/app_animations.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/typography.dart';
 import '../../../shared/models/database/race.dart';
 import '../controller/race_screen_controller.dart';
 import '../controller/race_form_state.dart';
+
+Color _getStatusColor(String flowState) {
+  switch (flowState) {
+    case Race.FLOW_SETUP:
+      return AppColors.statusSetup;
+    case Race.FLOW_SETUP_COMPLETED:
+    case Race.FLOW_PRE_RACE:
+      return AppColors.statusPreRace;
+    case Race.FLOW_PRE_RACE_COMPLETED:
+    case Race.FLOW_POST_RACE:
+      return AppColors.statusPostRace;
+    case Race.FLOW_FINISHED:
+      return AppColors.statusFinished;
+    default:
+      return AppColors.lightColor;
+  }
+}
+
+String _getStatusText(String flowState) {
+  switch (flowState) {
+    case Race.FLOW_SETUP:
+      return 'Race Setup';
+    case Race.FLOW_SETUP_COMPLETED:
+      return 'Ready to Share';
+    case Race.FLOW_PRE_RACE:
+      return 'Sharing Race';
+    case Race.FLOW_PRE_RACE_COMPLETED:
+      return 'Ready for Results';
+    case Race.FLOW_POST_RACE:
+      return 'Processing Results';
+    case Race.FLOW_FINISHED:
+      return 'Race Complete';
+    default:
+      return flowState;
+  }
+}
+
+String _getActionButtonText(String flowState) {
+  if (flowState == Race.FLOW_SETUP_COMPLETED) return 'Share Race';
+  if (flowState == Race.FLOW_PRE_RACE_COMPLETED) return 'Process Results';
+  return 'Continue';
+}
 
 class RaceHeader extends StatefulWidget {
   final RaceScreenController controller;
@@ -30,11 +71,18 @@ class _RaceHeaderState extends State<RaceHeader> {
     super.initState();
     _titleFocusNode = FocusNode();
     _titleFocusNode.addListener(() {
-      // Also fires when Return closes the field, since it then loses focus.
-      if (!_titleFocusNode.hasFocus && mounted) {
-        widget.controller.handleFieldFocusLoss(context, RaceField.name);
+      if (!_titleFocusNode.hasFocus &&
+          widget.controller.form.isEditing(RaceField.name)) {
+        if (!mounted) return;
+        if (!_isSetupFlow(widget.controller.flowState)) {
+          widget.controller.saveAllChanges(context);
+        }
       }
     });
+  }
+
+  bool _isSetupFlow(String? flowState) {
+    return flowState == Race.FLOW_SETUP || flowState == Race.FLOW_SETUP_COMPLETED;
   }
 
   @override
@@ -45,65 +93,83 @@ class _RaceHeaderState extends State<RaceHeader> {
 
   @override
   Widget build(BuildContext context) {
-    // The race screen above rebuilds only when the step changes, so without
-    // this the rename pencil marked the title for editing but never drew
-    // the text field.
-    return ListenableBuilder(
-      listenable: widget.controller,
-      builder: (context, _) => _buildHeader(context),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context) {
     final race = widget.controller.race;
+    final canEdit = widget.controller.canEdit;
     final flowState = race.flowState ?? Race.FLOW_SETUP;
-    final stage = RaceStage.of(flowState);
-    final statusColor = stage.color;
-    final isFinished = stage.isFinished;
+    final statusColor = _getStatusColor(flowState);
+    final isFinished = flowState == Race.FLOW_FINISHED;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Race title (editable), with the whole width to itself. Its owner
-          // can rename or delete a race at any stage: once finished, neither
-          // used to be offered, and old test races could not be cleared out.
-          _buildTitle(race, widget.controller.canEditResults),
-          if (!isFinished) ...[
-            const SizedBox(height: AppSpacing.md),
-            RaceStepsBar(stage: stage, color: statusColor),
-            const SizedBox(height: AppSpacing.md),
-            _ActionButton(
-              text: stage.action!,
-              color: statusColor,
-              onPressed: () => widget.controller.continueRaceFlow(context),
-            ),
-            // Once sent, a volunteer may still need it: a phone was missed,
-            // swapped for a backup, or the roster changed.
-            if (RaceStage.canSendAgain(flowState) &&
-                widget.controller.canEditResults)
-              Center(
-                child: TextButton.icon(
-                  onPressed: () => widget.controller.sendRaceAgain(context),
-                  icon: const Icon(Icons.replay, size: 18),
-                  label: const Text('Send race to volunteers again'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.mediumColor,
-                    textStyle: AppTypography.smallBodySemibold,
-                  ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Eyebrow: status dot + label
+                    if (!isFinished) ...[
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: AppSpacing.sm,
+                            height: AppSpacing.sm,
+                            decoration: BoxDecoration(
+                              color: statusColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Text(
+                            _getStatusText(flowState).toUpperCase(),
+                            style: AppTypography.smallBodySemibold.copyWith(
+                              color: statusColor,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                    ],
+                    // Race title (editable)
+                    _buildTitle(race, canEdit),
+                    // Subtitle — setup stage only
+                    if (flowState == Race.FLOW_SETUP) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Fill in the details to get started',
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.mediumColor,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-          ],
-          const SizedBox(height: AppSpacing.md),
-          const Divider(height: 1, thickness: 1, color: AppColors.lightColor),
-        ],
-      ),
+              // Action button — all non-finished states
+              if (!isFinished) ...[
+                const SizedBox(width: AppSpacing.md),
+                _ActionButton(
+                  text: _getActionButtonText(flowState),
+                  color: statusColor,
+                  onPressed: () => widget.controller.continueRaceFlow(context),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const Divider(height: 1, thickness: 1, color: AppColors.lightColor),
+      ],
     );
   }
 
-  Widget _buildTitle(Race race, bool canManage) {
+  Widget _buildTitle(Race race, bool canEdit) {
     if (widget.controller.form.isEditing(RaceField.name)) {
       return TextField(
         controller: widget.controller.form.nameController,
@@ -125,61 +191,27 @@ class _RaceHeaderState extends State<RaceHeader> {
         onTapOutside: (_) => _titleFocusNode.unfocus(),
       );
     }
-    // Renamed with the pencil, like the other fields. Tapping the title
-    // itself used to start editing, easy to do by accident.
-    final unnamed = race.raceName?.isEmpty ?? true;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Text(
-            unnamed ? 'Unnamed race' : race.raceName!,
-            style: AppTypography.titleLarge.copyWith(
-              color: unnamed ? AppColors.mediumColor : AppColors.darkColor,
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (canManage) ...[
-          IconButton(
-            key: const ValueKey('edit_race_name'),
-            tooltip: 'Rename race',
-            icon: const Icon(Icons.edit,
-                color: AppColors.primaryColor, size: 20),
-            onPressed: () {
+    return GestureDetector(
+      onTap: canEdit
+          ? () {
               widget.controller.form.startEditing(RaceField.name);
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 _titleFocusNode.requestFocus();
               });
-            },
-          ),
-          PopupMenuButton<String>(
-            key: const ValueKey('race_menu'),
-            tooltip: 'More',
-            icon: const Icon(Icons.more_vert, color: AppColors.mediumColor),
-            color: Colors.white,
-            onSelected: (choice) {
-              if (choice == 'delete') widget.controller.deleteRace(context);
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'delete',
-                child: Row(
-                  children: [
-                    const Icon(Icons.delete_outline,
-                        color: AppColors.redColor, size: 20),
-                    const SizedBox(width: AppSpacing.sm),
-                    Text('Delete Race',
-                        style: AppTypography.bodyRegular
-                            .copyWith(color: AppColors.redColor)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ],
+            }
+          : null,
+      child: Text(
+        race.raceName?.isEmpty == true
+            ? 'Tap to set race name'
+            : race.raceName ?? '',
+        style: AppTypography.titleLarge.copyWith(
+          color: (race.raceName?.isEmpty == true)
+              ? AppColors.lightColor
+              : AppColors.darkColor,
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 }
@@ -204,45 +236,41 @@ class _ActionButtonState extends State<_ActionButton> {
 
   @override
   Widget build(BuildContext context) {
-    // The race's one next step, as wide as the screen so it cannot be
-    // missed. Amber is too light for white text, so the words go dark on it.
-    final onColor = widget.color.computeLuminance() > 0.5
-        ? AppColors.darkColor
-        : Colors.white;
-    return Semantics(
-      button: true,
-      label: widget.text,
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: AppAnimations.fast,
-          curve: AppAnimations.spring,
-          constraints: const BoxConstraints(minHeight: 52),
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.lg, vertical: AppSpacing.md),
-          decoration: BoxDecoration(
-            color: _pressed
-                ? Color.lerp(widget.color, Colors.black, 0.12)
-                : widget.color,
-            borderRadius: BorderRadius.circular(AppBorderRadius.lg),
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      onTap: widget.onPressed,
+      child: AnimatedContainer(
+        duration: AppAnimations.fast,
+        curve: AppAnimations.spring,
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        decoration: BoxDecoration(
+          color: widget.color.withValues(
+              alpha: _pressed ? AppOpacity.medium : AppOpacity.light),
+          borderRadius: BorderRadius.circular(AppBorderRadius.full),
+          border: Border.all(
+            color: widget.color.withValues(alpha: AppOpacity.strong),
+            width: 1,
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Text(
-                  widget.text,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.bodySemibold.copyWith(color: onColor),
-                ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.text,
+              style: AppTypography.smallBodySemibold.copyWith(
+                color: widget.color,
               ),
-              const SizedBox(width: AppSpacing.xs),
-              Icon(Icons.arrow_forward_rounded, color: onColor, size: 20),
-            ],
-          ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Icon(
+              Icons.chevron_right,
+              color: widget.color,
+              size: AppSpacing.lg,
+            ),
+          ],
         ),
       ),
     );

@@ -21,19 +21,13 @@ import 'package:xceleration/shared/models/timing_records/bib_datum.dart';
 
 import 'bib_number_controller_test.mocks.dart';
 
-/// FocusNode whose listeners can be fired without a widget tree, to simulate
-/// a bib field losing focus.
-class BlurrableFocusNode extends FocusNode {
-  void blur() => notifyListeners();
-}
-
 class FakeTextInputFactory implements ITextInputFactory {
   @override
   TextEditingController createController(String text) =>
       TextEditingController(text: text);
 
   @override
-  FocusNode createFocusNode() => BlurrableFocusNode();
+  FocusNode createFocusNode() => FocusNode();
 }
 
 @GenerateMocks([
@@ -62,11 +56,8 @@ void main() {
     provideDummy<Result<List<RaceRecord>>>(const Success([]));
     provideDummy<Result<void>>(const Failure(AppError(userMessage: '')));
     provideDummy<Result<db_models.BibRecord?>>(const Success(null));
-    provideDummy<Result<RaceRecord?>>(const Success(null));
     provideDummy<Result<List<db_models.BibRecord>>>(const Success([]));
     provideDummy<Result<List<runner_models.Runner>>>(const Success([]));
-    provideDummy<Result<ReceivedRace>>(
-        const Failure(AppError(userMessage: '')));
   });
 
   BibNumberController buildController() {
@@ -106,12 +97,6 @@ void main() {
         .thenAnswer((_) async => const Success(null));
     when(mockStorage.saveNewRace(any))
         .thenAnswer((_) async => const Success(null));
-    // No race of the number here yet, unless a test says otherwise.
-    when(mockStorage.getRace(any, any))
-        .thenAnswer((_) async => const Success(null));
-    when(mockStorage.receiveRace(any)).thenAnswer((i) async => Success(
-        ReceivedRace(
-            race: i.positionalArguments.first as RaceRecord, isNew: true)));
     when(mockStorage.saveRunners(any, any))
         .thenAnswer((_) async => const Success(null));
     when(mockStorage.getBibRecord(any, any))
@@ -135,16 +120,6 @@ void main() {
                 .ensureDemoRaceExists(DeviceName.bibRecorder.toString()))
             .called(1);
 
-        controller.dispose();
-      });
-
-      test('is loading until the race to reopen has loaded', () async {
-        final controller = buildController();
-        expect(controller.loadingRace, isTrue);
-
-        await Future.delayed(Duration.zero);
-
-        expect(controller.loadingRace, isFalse);
         controller.dispose();
       });
 
@@ -266,32 +241,6 @@ void main() {
         verify(mockStorage.deleteRace(testRace.raceId, testRace.type))
             .called(1);
         expect(controller.currentRace, isNull);
-
-        controller.dispose();
-      });
-
-      // It used to leave no race open, with only Get Race from Coach on the
-      // screen. Now it opens the race the phone would open on starting.
-      test('then opens another race still on the phone', () async {
-        final practice = RaceRecord(
-          raceId: -1,
-          date: DateTime(2026, 9, 1),
-          name: 'Demo Race',
-          type: DeviceName.bibRecorder.toString(),
-        );
-        final controller = buildController();
-        await Future<void>.delayed(Duration.zero);
-        controller.setCurrentRace(testRace);
-        when(mockStorage.getRaces(any))
-            .thenAnswer((_) async => Success([practice]));
-
-        await controller.deleteCurrentRace();
-
-        verify(mockDemoRaceGenerator
-                .ensureDemoRaceExists(DeviceName.bibRecorder.toString()))
-            .called(greaterThan(1));
-        expect(controller.currentRace?.name, 'Demo Race');
-        expect(controller.loadingRace, isFalse);
 
         controller.dispose();
       });
@@ -487,77 +436,6 @@ void main() {
         controller.dispose();
       });
 
-      // A volunteer told "duplicate" needs to know whose bib it is and where
-      // else it was entered, and the first entry may be the wrong one.
-      group('a bib entered twice', () {
-        late BibNumberController controller;
-
-        setUp(() async {
-          controller = buildController();
-          controller.runners.addAll([
-            BibDatum(
-                bib: '7', name: 'John Peter', teamAbbreviation: 'TIG', grade: '11'),
-            BibDatum(
-                bib: '8', name: 'Ann Lee', teamAbbreviation: 'TIG', grade: '10'),
-          ]);
-          for (final bib in ['7', '8', '5', '7']) {
-            final i = await controller.addBibRecord(BibDatumRecord.blank());
-            await controller.validateBibNumber(i, bib);
-          }
-        });
-
-        tearDown(() => controller.dispose());
-
-        test('flags both entries, each with the other\'s place', () {
-          final first = controller.bibRecords[0];
-          final last = controller.bibRecords[3];
-
-          expect(first.flags.duplicateBibNumber, isTrue);
-          expect(first.flags.duplicatePlaces, [4]);
-          expect(last.flags.duplicateBibNumber, isTrue);
-          expect(last.flags.duplicatePlaces, [1]);
-          expect(last.name, 'John Peter');
-        });
-
-        test('lists every other place when entered three times', () async {
-          final i = await controller.addBibRecord(BibDatumRecord.blank());
-          await controller.validateBibNumber(i, '7');
-
-          expect(controller.bibRecords[0].flags.duplicatePlaces, [4, 5]);
-          expect(controller.bibRecords[4].flags.duplicatePlaces, [1, 4]);
-        });
-
-        test('correcting one entry clears the flag on the other', () async {
-          await controller.validateBibNumber(3, '8');
-
-          expect(controller.bibRecords[0].flags.duplicateBibNumber, isFalse);
-          expect(controller.bibRecords[0].flags.duplicatePlaces, isEmpty);
-          expect(controller.bibRecords[3].flags.duplicatePlaces, [2]);
-        });
-
-        test('deleting an entry before them moves the places up', () async {
-          await controller.removeBibRecord(1);
-
-          expect(controller.bibRecords[0].flags.duplicatePlaces, [3]);
-          expect(controller.bibRecords[2].flags.duplicatePlaces, [1]);
-        });
-
-        test('deleting one copy clears the flag on the other', () async {
-          await controller.removeBibRecord(0);
-
-          expect(controller.bibRecords[2].flags.duplicateBibNumber, isFalse);
-        });
-
-        test('an unknown bib entered twice is flagged not found, not duplicate',
-            () async {
-          final i = await controller.addBibRecord(BibDatumRecord.blank());
-          await controller.validateBibNumber(i, '5');
-
-          expect(controller.bibRecords[i].flags.notInDatabase, isTrue);
-          expect(controller.bibRecords[i].flags.duplicateBibNumber, isFalse);
-        });
-      });
-
       test('does nothing for out-of-range index', () async {
         final controller = buildController();
 
@@ -715,232 +593,6 @@ void main() {
       });
     });
 
-    // A tester fixed a duplicate on the Bib Recorder by typing the right
-    // runner's bib over one copy. Both copies must lose the flag, the one
-    // left alone as well as the one typed over.
-    test('typing the right bib over one copy of a duplicate clears both',
-        () {
-      fakeAsync((async) {
-        final controller = buildController();
-        controller.runners.addAll([
-          BibDatum(bib: '3003', name: 'Pete', teamAbbreviation: 'TA', grade: '11'),
-          BibDatum(bib: '2003', name: 'Dave', teamAbbreviation: 'RW', grade: '10'),
-        ]);
-        for (final _ in ['3003', '3003']) {
-          controller.addBibRecord(BibDatumRecord.blank());
-        }
-        async.flushMicrotasks();
-        controller.validateBibNumber(0, '3003');
-        controller.validateBibNumber(1, '3003');
-        async.flushMicrotasks();
-        expect(controller.bibRecords.map((r) => r.flags.duplicateBibNumber),
-            [true, true]);
-
-        for (final typed in ['', '2', '20', '200', '2003']) {
-          controller.handleBibNumber(typed, index: 0);
-        }
-        async.elapse(const Duration(milliseconds: 600));
-
-        expect(controller.bibRecords.map((r) => r.bib), ['2003', '3003']);
-        expect(controller.bibRecords[0].name, 'Dave');
-        expect(controller.bibRecords.map((r) => r.flags.duplicateBibNumber),
-            [false, false]);
-        expect(controller.checkDuplicateRecords(), isEmpty,
-            reason: 'nothing is sent to the coach as a duplicate');
-
-        controller.dispose();
-      });
-    });
-
-    group('bibs heard by voice', () {
-      BibNumberController running() {
-        final controller = buildController();
-        controller.setCurrentRace(testRace);
-        controller.setRaceStopped(false);
-        controller.runners.add(BibDatum(
-          bib: '42',
-          name: 'Alice',
-          teamAbbreviation: 'EAG',
-          grade: '10',
-        ));
-        return controller;
-      }
-
-      test('go in as the next runner, checked and saved at once', () async {
-        final controller = running();
-
-        await controller.addHeardBib('42');
-        await controller.addHeardBib('901');
-
-        expect(controller.bibRecords.map((r) => r.bib), ['42', '901']);
-        expect(controller.bibRecords[0].name, 'Alice');
-        expect(controller.bibRecords[1].flags.notInDatabase, isTrue,
-            reason: 'flagged without waiting for a typing pause');
-        verify(mockStorage.saveBibRecords(testRace.raceId, any)).called(2);
-        controller.dispose();
-      });
-
-      // Checking against a written list of finishers can show a runner was
-      // missed: they go in above, and everyone after moves down a place.
-      group('insert above', () {
-        test('puts an empty row above and moves the rest down', () async {
-          final controller = running();
-          for (final bib in ['42', '901', '42']) {
-            await controller.addHeardBib(bib);
-          }
-
-          await controller.insertBibAbove(1);
-
-          expect(controller.bibRecords.map((r) => r.bib),
-              ['42', '', '901', '42']);
-          expect(controller.bibRecords[0].flags.duplicatePlaces, [4],
-              reason: 'the other copy moved from 3rd to 4th');
-          verify(mockStorage.saveBibRecords(testRace.raceId, any));
-          controller.dispose();
-        });
-
-        test('does nothing once the race is stopped', () async {
-          final controller = running();
-          await controller.addHeardBib('42');
-          controller.setRaceStopped(true);
-
-          await controller.insertBibAbove(0);
-
-          expect(controller.bibRecords.map((r) => r.bib), ['42']);
-          controller.dispose();
-        });
-      });
-
-      test('fill an empty row left from the keypad', () async {
-        final controller = running();
-        await controller.addBib();
-
-        await controller.addHeardBib('42');
-
-        expect(controller.bibRecords.map((r) => r.bib), ['42']);
-        controller.dispose();
-      });
-
-      test('flag a bib heard twice, and take the copy back', () async {
-        final controller = running();
-        await controller.addHeardBib('42');
-        await controller.addHeardBib('42');
-
-        // Both copies are flagged, so the volunteer sees the first too.
-        expect(controller.bibRecords.map((r) => r.flags.duplicateBibNumber),
-            [true, true]);
-
-        await controller.removeLastBib();
-
-        expect(controller.bibRecords, hasLength(1));
-        expect(controller.bibRecords.single.flags.duplicateBibNumber, isFalse);
-        controller.dispose();
-      });
-
-      testWidgets('scroll into view as they are added', (tester) async {
-        // Run the scheduled scroll after the frame, as the app does.
-        when(mockScheduler.schedulePostFrame(any)).thenAnswer((i) {
-          final cb = i.positionalArguments.first as VoidCallback;
-          WidgetsBinding.instance.addPostFrameCallback((_) => cb());
-        });
-        final controller = running();
-        await tester.pumpWidget(MaterialApp(
-          home: ListenableBuilder(
-            listenable: controller,
-            builder: (_, _) => Align(
-              alignment: Alignment.topCenter,
-              child: SizedBox(
-                height: 300,
-                child: ListView(
-                  controller: controller.scrollController,
-                  children: [
-                    for (final r in controller.bibRecords)
-                      SizedBox(height: 60, child: Text(r.bib)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ));
-
-        // A list already longer than the screen, looking at its end.
-        for (var i = 1; i <= 6; i++) {
-          await tester.runAsync(() => controller.addHeardBib('$i'));
-          await tester.pumpAndSettle();
-        }
-        // One more: just a row past the end, which used to stay hidden.
-        await tester.runAsync(() => controller.addHeardBib('7'));
-        await tester.pumpAndSettle();
-
-        final position = controller.scrollController.position;
-        expect(position.pixels, position.maxScrollExtent);
-        expect(tester.getRect(find.text('7')).bottom, lessThanOrEqualTo(300));
-        controller.dispose();
-      });
-
-      test('a bib still being typed is saved by saveNow', () async {
-        // The screen calls this as the app goes to the background.
-        final controller = running();
-        await controller.addBib();
-        controller.handleBibNumber('77', index: 0);
-
-        await controller.saveNow();
-
-        final saved = verify(mockStorage.saveBibRecords(testRace.raceId,
-                captureAny))
-            .captured
-            .last as List;
-        expect(saved.map((r) => r.bibNumber), ['77']);
-        controller.dispose();
-      });
-
-      test('are not added once the race is stopped', () async {
-        final controller = running();
-        controller.setRaceStopped(true);
-
-        await controller.addHeardBib('42');
-
-        expect(controller.bibRecords, isEmpty);
-        controller.dispose();
-      });
-    });
-
-    group('moving on quickly', () {
-      // A volunteer types a bib and taps Next Bib at once, well inside the
-      // half second the check waits for typing to stop. Starting the next
-      // bib used to cancel that check, so some unknown bibs never said
-      // "Runner not found".
-      test('still checks every bib left behind', () {
-        fakeAsync((async) {
-          final controller = buildController();
-          controller.runners.add(BibDatum(
-            bib: '42',
-            name: 'Alice',
-            teamAbbreviation: 'EAG',
-            grade: '10',
-          ));
-
-          for (final (i, bib) in ['901', '42', '902', '903'].indexed) {
-            controller.handleBibNumber('');
-            async.flushMicrotasks();
-            controller.handleBibNumber(bib, index: i);
-            async.elapse(const Duration(milliseconds: 100));
-          }
-          // The volunteer moves on again, and nothing waits out the delay.
-          controller.handleBibNumber('');
-          async.flushMicrotasks();
-
-          final flags = [
-            for (final r in controller.bibRecords.take(4)) r.flags.notInDatabase
-          ];
-          expect(flags, [true, false, true, true]);
-          expect(controller.bibRecords[1].name, 'Alice');
-
-          controller.dispose();
-        });
-      });
-    });
-
     group('addBib', () {
       test('adds a new empty record when bib list is empty', () async {
         final controller = buildController();
@@ -973,54 +625,6 @@ void main() {
         await controller.addBib();
 
         expect(controller.bibRecords.length, equals(1));
-
-        controller.dispose();
-      });
-    });
-
-    group('addBibStartingRace', () {
-      test('starts a race that has not been started, then adds', () async {
-        // The first runner comes in and the volunteer taps Add, not Start.
-        final controller = buildController();
-        controller.setCurrentRace(testRace);
-        controller.setRaceStopped(true);
-
-        await controller.addBibStartingRace();
-
-        expect(controller.raceStopped, isFalse);
-        expect(controller.bibRecords, hasLength(1));
-        verify(mockStorage.updateRaceStatus(
-                testRace.raceId, testRace.type, false))
-            .called(1);
-
-        controller.dispose();
-      });
-
-      test('does not restart a race that was stopped with bibs in it',
-          () async {
-        // Stopping means done; adding more takes Resume, on purpose.
-        final controller = buildController();
-        controller.setCurrentRace(testRace);
-        controller.setRaceStopped(true);
-        await controller.addBibRecord(
-            BibDatumRecord(bib: '5', name: '', teamAbbreviation: '', grade: ''));
-
-        await controller.addBibStartingRace();
-
-        expect(controller.raceStopped, isTrue);
-        expect(controller.bibRecords, hasLength(1));
-        expect(controller.canAddBibOrStart, isFalse);
-
-        controller.dispose();
-      });
-
-      test('does nothing without a race', () async {
-        final controller = buildController();
-
-        await controller.addBibStartingRace();
-
-        expect(controller.bibRecords, isEmpty);
-        expect(controller.canAddBibOrStart, isFalse);
 
         controller.dispose();
       });
@@ -1079,8 +683,8 @@ void main() {
         controller.dispose();
       });
 
-      test('returns Failure when the race cannot be stored', () async {
-        when(mockStorage.receiveRace(any)).thenAnswer(
+      test('returns Failure when saveNewRace fails', () async {
+        when(mockStorage.saveNewRace(any)).thenAnswer(
           (_) async => const Failure(AppError(userMessage: 'Save failed')),
         );
         final controller = buildController();
@@ -1102,7 +706,7 @@ void main() {
         final result = await controller.processLoadedRaceData(data);
 
         expect(result, isA<Success<void>>());
-        verify(mockStorage.receiveRace(any)).called(1);
+        verify(mockStorage.saveNewRace(any)).called(1);
         verify(mockStorage.saveRunners(any, argThat(isNotEmpty))).called(1);
 
         controller.dispose();
@@ -1116,52 +720,8 @@ void main() {
             await controller.processLoadedRaceData(testRace.encode());
 
         expect(result, isA<Success<void>>());
-        verify(mockStorage.receiveRace(any)).called(1);
+        verify(mockStorage.saveNewRace(any)).called(1);
         verifyNever(mockStorage.saveRunners(any, any));
-
-        controller.dispose();
-      });
-
-      test('keeps the runners under the number this phone gave the race',
-          () async {
-        // Another race here already had the coach's number.
-        final renumbered = RaceRecord(
-          raceId: 1 << 30,
-          date: testRace.date,
-          name: testRace.name,
-          type: testRace.type,
-        );
-        when(mockStorage.receiveRace(any)).thenAnswer(
-            (_) async => Success(ReceivedRace(race: renumbered, isNew: true)));
-        final controller = buildController();
-
-        await controller
-            .processLoadedRaceData('${testRace.encode()}---$validRunnerJson');
-
-        verify(mockStorage.saveRunners(1 << 30, argThat(isNotEmpty))).called(1);
-        expect(controller.currentRace?.raceId, 1 << 30);
-
-        controller.dispose();
-      });
-
-      test('a race already here opens with the bibs recorded for it',
-          () async {
-        when(mockStorage.receiveRace(any)).thenAnswer(
-            (_) async => Success(ReceivedRace(race: testRace, isNew: false)));
-        when(mockStorage.getBibRecords(testRace.raceId)).thenAnswer(
-            (_) async => Success([
-                  db_models.BibRecord(
-                      raceId: testRace.raceId,
-                      bibId: 0,
-                      bibNumber: '42',
-                      createdAt: DateTime(2026)),
-                ]));
-        final controller = buildController();
-
-        await controller.processLoadedRaceData(testRace.encode());
-
-        expect(controller.bibRecords.map((r) => r.bib), ['42']);
-        verifyNever(mockStorage.saveBibRecords(any, any));
 
         controller.dispose();
       });
@@ -1261,8 +821,7 @@ void main() {
     });
 
     group('removeBibRecord', () {
-      test('removes record and saves the remaining list when race is set',
-          () async {
+      test('removes record and calls storage when race is set', () async {
         final controller = buildController();
         controller.setCurrentRace(testRace);
         await controller.addBibRecord(BibDatumRecord.blank());
@@ -1270,8 +829,7 @@ void main() {
         await controller.removeBibRecord(0);
 
         expect(controller.bibRecords, isEmpty);
-        verify(mockStorage.saveBibRecords(testRace.raceId, argThat(isEmpty)))
-            .called(1);
+        verify(mockStorage.removeBibRecord(testRace.raceId, 0)).called(1);
 
         controller.dispose();
       });
@@ -1283,73 +841,8 @@ void main() {
         await controller.removeBibRecord(0);
 
         expect(controller.bibRecords, isEmpty);
-        verifyNever(mockStorage.saveBibRecords(any, any));
+        verifyNever(mockStorage.removeBibRecord(any, any));
 
-        controller.dispose();
-      });
-    });
-
-    group('persisted bib order', () {
-      // bib_records are stored by finish position. Any edit or removal must
-      // leave storage matching the on-screen list, in order.
-      BibDatumRecord bib(String number) => BibDatumRecord(
-          bib: number, name: '', teamAbbreviation: '', grade: '');
-
-      List<String> savedBibs() {
-        final saved = verify(mockStorage.saveBibRecords(testRace.raceId, captureAny))
-            .captured
-            .last as List<db_models.BibRecord>;
-        return [for (final r in saved) '${r.bibId}:${r.bibNumber}'];
-      }
-
-      Future<BibNumberController> controllerWith(List<String> bibs) async {
-        final controller = buildController();
-        controller.setCurrentRace(testRace);
-        for (final b in bibs) {
-          await controller.addBibRecord(bib(b));
-        }
-        return controller;
-      }
-
-      test('saves the whole list in order when a bib loses focus', () async {
-        final controller = await controllerWith(['101', '102', '103']);
-
-        (controller.focusNodes[1] as BlurrableFocusNode).blur();
-        await pumpEventQueue();
-
-        expect(savedBibs(), ['0:101', '1:102', '2:103']);
-        controller.dispose();
-      });
-
-      test('renumbers the remaining bibs after one is removed', () async {
-        final controller = await controllerWith(['101', '102', '103']);
-
-        await controller.removeBibRecord(0);
-
-        expect(savedBibs(), ['0:102', '1:103']);
-        controller.dispose();
-      });
-
-      test('saves an edit under its current position after an earlier removal',
-          () async {
-        final controller = await controllerWith(['101', '102', '103']);
-        await controller.removeBibRecord(0);
-
-        controller.updateBibRecord(1, bib('107'));
-        (controller.focusNodes[1] as BlurrableFocusNode).blur();
-        await pumpEventQueue();
-
-        expect(savedBibs(), ['0:102', '1:107']);
-        controller.dispose();
-      });
-
-      test('leaves empty bibs out of the saved list', () async {
-        final controller = await controllerWith(['101', '']);
-
-        (controller.focusNodes[0] as BlurrableFocusNode).blur();
-        await pumpEventQueue();
-
-        expect(savedBibs(), ['0:101']);
         controller.dispose();
       });
     });

@@ -4,7 +4,9 @@ import '../controller/race_screen_controller.dart';
 import '../../../core/components/button_components.dart';
 import '../../../core/theme/app_border_radius.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_opacity.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/typography.dart';
 
 class UnsavedChangesBar extends StatelessWidget {
   final RaceScreenController controller;
@@ -24,28 +26,37 @@ class UnsavedChangesBar extends StatelessWidget {
 
     if (!isSetupFlow) return const SizedBox.shrink();
 
-    // Adding teams is a row in the race details now, beside the other
-    // things setup needs, rather than a button floating over them.
-    // Details being filled in for the first time save when the field is
-    // left, so there is nothing to save or revert by hand.
-    final bool showSaveRow =
-        controller.form.hasUnsavedChanges && !controller.form.onlyFillsBlanks;
+    final bool showLoadTeams = controller.raceRunners.isEmpty;
+    final bool showSaveRow = controller.form.hasUnsavedChanges;
 
-    if (!showSaveRow) return const SizedBox.shrink();
+    if (!showLoadTeams && !showSaveRow) return const SizedBox.shrink();
+
+    final bool isViewMode = !controller.canEdit ||
+        controller.race.flowState == Race.FLOW_FINISHED ||
+        controller.race.flowState == Race.FLOW_POST_RACE;
 
     return Container(
       color: AppColors.backgroundColor,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (showSaveRow)
-            const Divider(height: 1, thickness: 1, color: AppColors.lightColor),
+          const Divider(height: 1, thickness: 1, color: AppColors.lightColor),
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.lg),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (showLoadTeams) ...[
+                  _LoadTeamsButton(
+                    onPressed: () =>
+                        controller.loadRunnersManagementScreenWithConfirmation(
+                          context,
+                          isViewMode: isViewMode,
+                        ),
+                  ),
+                  if (showSaveRow) const SizedBox(height: AppSpacing.sm),
+                ],
                 if (showSaveRow)
                   Row(
                     children: [
@@ -82,6 +93,49 @@ class UnsavedChangesBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LoadTeamsButton extends StatelessWidget {
+  const _LoadTeamsButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          backgroundColor:
+              AppColors.primaryColor.withValues(alpha: AppOpacity.light),
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg, vertical: AppSpacing.md),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppBorderRadius.lg),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.group_rounded,
+              color: AppColors.primaryColor,
+              size: 20,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Text(
+              'Load Teams and Runners',
+              style: AppTypography.bodySemibold.copyWith(
+                color: AppColors.primaryColor,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

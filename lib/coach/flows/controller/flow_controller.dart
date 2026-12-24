@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/theme/app_border_radius.dart';
 import 'package:xceleration/core/utils/logger.dart';
 import 'package:xceleration/core/components/button_components.dart';
 import '../model/flow_model.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/typography.dart';
 import '../../../core/utils/sheet_utils.dart';
 import '../../flows/widgets/flow_indicator.dart';
 import '../pre_race_flow/controller/pre_race_controller.dart';
@@ -33,11 +30,9 @@ class MasterFlowController {
     IRaceService? raceService,
   }) {
     _raceService = raceService ?? ServiceLocator.get<IRaceService>();
-    this.preRaceController =
-        preRaceController ??
+    this.preRaceController = preRaceController ??
         PreRaceController(masterRace: raceController.masterRace);
-    this.postRaceController =
-        postRaceController ??
+    this.postRaceController = postRaceController ??
         PostRaceController(masterRace: raceController.masterRace);
   }
 
@@ -45,9 +40,7 @@ class MasterFlowController {
   /// the raceFlowStateChanged event. This is the low-level persistence
   /// operation — higher-level orchestration lives in the methods below.
   Future<void> updateRaceFlowState(
-    BuildContext context,
-    String newState,
-  ) async {
+      BuildContext context, String newState) async {
     await raceController.updateRaceFlowState(context, newState);
   }
 
@@ -110,121 +103,49 @@ class MasterFlowController {
 
       if (!canAdvance) {
         final missing = _getMissingSetupItems();
-        if (missing.isEmpty) {
-          DialogUtils.showMessageDialog(
-            context,
-            title: 'A Few Things Left',
-            message: 'Check the race details, then try again.',
-            doneText: 'Got it',
-          );
-          return;
-        }
-        DialogUtils.showChecklistDialog(
+        DialogUtils.showMessageDialog(
           context,
-          title: 'A Few Things Left',
-          message: 'Finish these before sending the race to volunteers.',
-          items: {
-            for (final item in _setupItems) item: !missing.contains(item),
-          },
+          title: 'Setup Incomplete',
+          message: missing.isEmpty
+              ? 'Please complete all required fields before continuing.'
+              : 'Please fill in the following before continuing:\n\n${missing.map((item) => '• $item').join('\n')}',
+          doneText: 'Got it',
         );
         return;
       }
 
       if (!context.mounted) return;
       await raceController.updateRaceFlowState(
-        context,
-        Race.FLOW_SETUP_COMPLETED,
-      );
-      if (!context.mounted) return;
-      // Nothing more to do until race day, so the sheet closes. The race
-      // screen explains what happens next ("Setup Complete").
-      closeRaceSheet(context);
+          context, Race.FLOW_SETUP_COMPLETED);
       return;
     }
 
-    // Sending and collecting each start from a short check that everything
-    // is ready, then go straight to the page that does the work.
-    final sending = currentState == Race.FLOW_SETUP_COMPLETED ||
-        currentState == Race.FLOW_PRE_RACE;
-    final collecting = currentState == Race.FLOW_PRE_RACE_COMPLETED ||
-        currentState == Race.FLOW_POST_RACE;
-    if (!sending && !collecting) return;
-    if (!context.mounted) return;
+    // Completed states: advance to the next active state.
+    // Track the resolved state locally so we can navigate without a second DB read.
+    String nextState = currentState;
+    if (currentState.contains(Race.FLOW_COMPLETED_SUFFIX)) {
+      if (currentState == Race.FLOW_SETUP_COMPLETED) {
+        nextState = Race.FLOW_PRE_RACE;
+      } else if (currentState == Race.FLOW_PRE_RACE_COMPLETED) {
+        nextState = Race.FLOW_POST_RACE;
+      } else {
+        return; // Unknown completed state
+      }
 
-    final bool ready;
-    if (sending) {
-      ready = await DialogUtils.showConfirmationDialog(
-        context,
-        title: 'Ready to Send the Race?',
-        content: '• You are at the race.\n'
-            '• Any last-minute roster changes are made.\n'
-            '• The Timer and Bib Recorder are next to you, with '
-            'XCeleration open.',
-        confirmText: 'Send Race',
-        cancelText: 'Not Yet',
-      );
-    } else {
-      ready = await DialogUtils.showConfirmationDialog(
-        context,
-        title: 'Ready to Collect Results?',
-        content: '• Every runner has finished.\n'
-            '• The Timer and Bib Recorder are next to you, with '
-            'XCeleration open.',
-        confirmText: 'Collect Results',
-        cancelText: 'Not Yet',
-      );
-    }
-    if (!ready || !context.mounted) return;
-
-    final nextState = sending ? Race.FLOW_PRE_RACE : Race.FLOW_POST_RACE;
-    if (currentState != nextState) {
       await raceController.updateRaceFlowState(context, nextState);
+
       if (!context.mounted) return;
     }
+
+    if (!context.mounted) return;
 
     // Navigate using the already-known state — eliminates a redundant DB read.
     await handleFlowNavigation(context, nextState);
   }
 
-  /// Closes the race's sheet once a step is done, back to the races list,
-  /// with [message] saying what happens next.
-  void closeRaceSheet(BuildContext context, {String? message}) {
-    // A snack bar, not a toast: the app's messenger shows it on the races
-    // list once the sheet is gone. A toast is tied to the sheet it was
-    // opened from, and quietly never appeared once the sheet closed.
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    Navigator.of(context).maybePop();
-    // Styled like the app's other messages (light, green tick), not the
-    // dark default that looked like it came from somewhere else.
-    if (message != null) {
-      messenger?.showSnackBar(SnackBar(
-        content: Row(
-          children: [
-            Icon(Icons.check_circle_outline, color: Colors.green.shade700),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(message,
-                  style: AppTypography.bodyRegular
-                      .copyWith(color: Colors.green.shade700)),
-            ),
-          ],
-        ),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.lightColor,
-        elevation: 3,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppBorderRadius.sm),
-        ),
-        duration: const Duration(seconds: 4),
-      ));
-    }
-  }
-
   /// Navigate to the appropriate screen based on flow state
   Future<bool> handleFlowNavigation(
-    BuildContext context,
-    String flowState,
-  ) async {
+      BuildContext context, String flowState) async {
     // For completed states, just return to race screen (already there)
     if (flowState.contains(Race.FLOW_COMPLETED_SUFFIX) ||
         flowState == Race.FLOW_FINISHED) {
@@ -256,11 +177,8 @@ class MasterFlowController {
     // Use the navigator context which is more stable during transitions
     final contextToUse = context.mounted ? context : navigatorContext;
 
-    // One page, so no progress bar.
-    final bool completed = await preRaceController.showPreRaceFlow(
-      contextToUse,
-      false,
-    );
+    final bool completed =
+        await preRaceController.showPreRaceFlow(contextToUse, true);
 
     // If not completed, just return
     if (!completed) return false;
@@ -269,11 +187,8 @@ class MasterFlowController {
 
     // Mark as pre-race-completed instead of moving directly to post-race
     await updateRaceFlowState(context, Race.FLOW_PRE_RACE_COMPLETED);
-    if (context.mounted) {
-      closeRaceSheet(context,
-          message: 'Race sent. After the race, open it and tap Collect '
-              'Results.');
-    }
+
+    // Return to race screen without starting the next flow automatically
     return true;
   }
 
@@ -286,10 +201,8 @@ class MasterFlowController {
     // Use the navigator context which is more stable during transitions
     final contextToUse = context.mounted ? context : navigatorContext;
 
-    final bool completed = await postRaceController.showPostRaceFlow(
-      contextToUse,
-      true,
-    );
+    final bool completed =
+        await postRaceController.showPostRaceFlow(contextToUse, true);
 
     // If not completed, just return
     if (!completed) return false;
@@ -298,23 +211,19 @@ class MasterFlowController {
 
     // Set the race state directly to finished after post-race flow completes
     await updateRaceFlowState(context, Race.FLOW_FINISHED);
-    if (context.mounted) {
-      // A finished race opens on its results, so they are one tap away.
-      closeRaceSheet(context, message: 'Results saved. Open the race to see and share them.');
-    }
+
+    // Wait for the next frame so the UI reflects the new state before animating.
+    final frameReady = Completer<void>();
+    WidgetsBinding.instance.addPostFrameCallback((_) => frameReady.complete());
+    await frameReady.future;
+
+    // Return to race results tab
+    Logger.d('MasterFlowController: Navigating to results tab');
+    raceController.tabController.animateTo(1);
     return true;
   }
 
   /// Returns human-readable missing setup items for the Continue dialog.
-  /// Everything setup needs, in the order the screen shows it.
-  static const _setupItems = [
-    'Race name',
-    'Location',
-    'Race date',
-    'Distance',
-    'Teams and runners',
-  ];
-
   List<String> _getMissingSetupItems() {
     final missing = <String>[];
     if (raceController.form.nameController.text.trim().isEmpty) {
@@ -343,7 +252,7 @@ class FlowController extends ChangeNotifier {
   final StepChangedCallback? onStepChanged;
 
   FlowController(this.steps, {int initialIndex = 0, this.onStepChanged})
-    : _currentIndex = initialIndex {
+      : _currentIndex = initialIndex {
     _subscribeToCurrentStep();
   }
 
@@ -361,14 +270,8 @@ class FlowController extends ChangeNotifier {
       currentStep.canProceed == null || currentStep.canProceed!();
   bool get canGoForward => canProceed && !isLastStep;
 
-  /// Why Next is greyed out on this step, if the step says.
-  String? get blockedReason =>
-      canProceed ? null : currentStep.blockedReason?.call();
-
   FlowStep get currentStep => steps[_currentIndex];
 
-  /// Moves to the next step. Throws [FlowStepBlocked] (and stays put) if the
-  /// current step's [FlowStep.onNext] refuses.
   Future<void> goToNext() async {
     if (currentStep.onNext != null) {
       await currentStep.onNext!();
@@ -389,13 +292,12 @@ class FlowController extends ChangeNotifier {
     }
   }
 
-  /// Stops listening to the steps but leaves them working. A race keeps its
-  /// flow's steps and shows them again each time the flow opens; disposing
-  /// them here left a reopened Load Results step unable to tell the flow its
-  /// conflicts were resolved, so Save Results stayed greyed out.
   @override
   void dispose() {
     _contentChangeSubscription?.cancel();
+    for (final step in steps) {
+      step.dispose();
+    }
     super.dispose();
   }
 }
@@ -423,8 +325,7 @@ Future<bool> showFlow({
   if (!context.mounted) {
     // Use navigator context as fallback if the original context is gone
     Logger.d(
-      'Original context unmounted during flow transition, using navigator context',
-    );
+        'Original context unmounted during flow transition, using navigator context');
   }
 
   // Use the navigatorContext which is more stable during transitions
@@ -447,7 +348,7 @@ Future<bool> showFlow({
           if (showProgressIndicator)
             Selector<FlowController, (int, bool)>(
               selector: (_, c) => (c.currentIndex, c.canGoBack),
-              builder: (ctx, data, _) {
+              builder: (ctx, data, __) {
                 final (currentIndex, canGoBack) = data;
                 return Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -461,14 +362,11 @@ Future<bool> showFlow({
                 );
               },
             ),
-          // Title + description: rebuilds on step navigation, and when a
-          // step's description changes with its content (Load Results says
-          // something different once the results are in).
-          Selector<FlowController, (int, String)>(
-            selector: (_, c) =>
-                (c.currentIndex, steps[c.currentIndex].description),
-            builder: (_, data, _) {
-              final step = steps[data.$1];
+          // Title + description: rebuilds only on step navigation
+          Selector<FlowController, int>(
+            selector: (_, c) => c.currentIndex,
+            builder: (_, index, __) {
+              final step = steps[index];
               return Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
                 child: Column(
@@ -501,7 +399,7 @@ Future<bool> showFlow({
           Expanded(
             child: Selector<FlowController, int>(
               selector: (_, c) => c.currentIndex,
-              builder: (_, index, _) {
+              builder: (_, index, __) {
                 final step = steps[index];
                 return step.canScroll
                     ? SingleChildScrollView(child: step.content)
@@ -510,71 +408,35 @@ Future<bool> showFlow({
             ),
           ),
           // Next button: rebuilds only when canProceed or step changes
-          Selector<FlowController, (bool, int, String?)>(
-            selector: (_, c) => (c.canProceed, c.currentIndex, c.blockedReason),
-            builder: (ctx, data, _) {
-              final (canProceed, index, blockedReason) = data;
-              final label = steps[index].nextLabel ??
-                  (index == steps.length - 1 ? 'Done' : 'Next');
+          Selector<FlowController, (bool, int)>(
+            selector: (_, c) => (c.canProceed, c.currentIndex),
+            builder: (ctx, data, __) {
+              final (canProceed, _) = data;
               return Padding(
                 padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (blockedReason != null) ...[
-                      Text(
-                        blockedReason,
-                        textAlign: TextAlign.center,
-                        style: AppTypography.caption.copyWith(
-                          color: AppColors.mediumColor,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                    ],
-                    FullWidthButton(
-                      text: label,
-                      borderRadius: 6,
-                      fontSize: 16,
-                      textColor: Colors.white,
-                      backgroundColor: canProceed
-                          ? AppColors.primaryColor
-                          : Colors.grey,
-                      fontWeight: FontWeight.w600,
-                      onPressed: canProceed
-                          ? () async {
-                              final c = ctx.read<FlowController>();
-                              try {
-                                final before = c.currentStep.beforeNext;
-                                if (before != null) {
-                                  await before(ctx);
-                                  if (!ctx.mounted) return;
-                                }
-                                if (c.canGoForward) {
-                                  await c.goToNext();
-                                } else if (c.isLastStep) {
-                                  if (c.currentStep.onNext != null) {
-                                    await c.currentStep.onNext!();
-                                  }
-                                  completed = true;
-                                  if (!contextToUse.mounted) return;
-                                  Navigator.of(
-                                    context,
-                                    rootNavigator: true,
-                                  ).pop();
-                                }
-                              } on FlowStepBlocked catch (e) {
-                                // Stay on this step and say why.
-                                final message = e.message;
-                                if (message == null || !ctx.mounted) return;
-                                DialogUtils.showErrorDialog(
-                                  ctx,
-                                  message: message,
-                                );
-                              }
+                child: FullWidthButton(
+                  text: 'Next',
+                  borderRadius: 6,
+                  fontSize: 16,
+                  textColor: Colors.white,
+                  backgroundColor:
+                      canProceed ? AppColors.primaryColor : Colors.grey,
+                  fontWeight: FontWeight.w600,
+                  onPressed: canProceed
+                      ? () async {
+                          final c = ctx.read<FlowController>();
+                          if (c.canGoForward) {
+                            await c.goToNext();
+                          } else if (c.isLastStep) {
+                            if (c.currentStep.onNext != null) {
+                              await c.currentStep.onNext!();
                             }
-                          : null,
-                    ),
-                  ],
+                            completed = true;
+                            if (!contextToUse.mounted) return;
+                            Navigator.of(context, rootNavigator: true).pop();
+                          }
+                        }
+                      : null,
                 ),
               );
             },

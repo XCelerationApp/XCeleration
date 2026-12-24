@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:xceleration/core/utils/encode_utils.dart';
 import 'package:xceleration/core/utils/logger.dart';
@@ -96,36 +95,33 @@ class BibNumberDataController extends ChangeNotifier {
     return index;
   }
 
-  /// Saves the bib list now. Typed bibs are saved when their row loses
-  /// focus; a bib added without a row gaining focus, as voice does, calls
-  /// this instead.
-  @protected
-  Future<void> saveBibOrder() => _persistBibOrder();
+  /// Saves a bib record to the database when focus is lost
+  void _saveBibRecordOnFocusLoss(int index) async {
+    if (index < 0 || index >= _rows.length) return;
 
-  /// Saves the current bib list to the database in on-screen order.
-  ///
-  /// bib_records are keyed by finish position, so the whole list is rewritten
-  /// (in one transaction) whenever it changes. Saving a single row by index
-  /// left storage out of step after a removal shifted later rows up.
-  Future<void> _persistBibOrder() async {
-    final race = _currentRace;
-    if (race == null) return;
-    final now = DateTime.now();
-    var position = 0;
-    final records = [
-      for (final row in _rows)
-        if (row.record.bib.isNotEmpty)
-          db_models.BibRecord(
-            raceId: race.raceId,
-            bibId: position++,
-            bibNumber: row.record.bib,
-            createdAt: now,
-          ),
-    ];
-    final result = await storage.saveBibRecords(race.raceId, records);
-    if (result case Failure(:final error)) {
-      Logger.e(
-          '[BibNumberDataController._persistBibOrder] ${error.originalException}');
+    final record = _rows[index].record;
+    final bibValue = record.bib;
+
+    if (_currentRace != null && bibValue.isNotEmpty) {
+      // Check if this bib record already exists in the database
+      final getBibResult = await storage.getBibRecord(
+        _currentRace!.raceId,
+        index,
+      );
+      switch (getBibResult) {
+        case Success(:final value) when value == null:
+          // This is a new bib record, add it to database
+          await storage.addBibRecord(_currentRace!.raceId, index, bibValue);
+        case Success():
+          // This is an existing bib record, update it in database
+          await storage.updateBibRecordValue(
+              _currentRace!.raceId, index, bibValue);
+        case Failure(:final error):
+          Logger.e(
+              '[BibNumberController._saveBibRecordOnFocusLoss] ${error.originalException}');
+      }
+    } else {
+      return;
     }
   }
 
@@ -151,45 +147,19 @@ class BibNumberDataController extends ChangeNotifier {
 
     _rows[index].dispose();
     _rows.removeAt(index);
-    // The places after it move up, and the bib it duplicated may no longer
-    // be a duplicate.
-    refreshDuplicateFlags();
-    notifyListeners();
 
-    await _persistBibOrder();
-  }
-
-  /// Flags every entry of a runner's bib that was entered more than once,
-  /// the first as well as the later ones, with the places of the others.
-  /// Unknown bibs are left alone: they are flagged as not found. Does not
-  /// notify; each row's notifier updates its own row.
-  void refreshDuplicateFlags() {
-    final placesByBib = <String, List<int>>{};
-    for (var i = 0; i < _rows.length; i++) {
-      final record = _rows[i].record;
-      if (record.bib.isEmpty || record.flags.notInDatabase) continue;
-      placesByBib.putIfAbsent(record.bib, () => []).add(i + 1);
-    }
-    for (var i = 0; i < _rows.length; i++) {
-      final record = _rows[i].record;
-      final places = placesByBib[record.bib];
-      final others = record.bib.isEmpty ||
-              record.flags.notInDatabase ||
-              places == null
-          ? const <int>[]
-          : [for (final p in places) if (p != i + 1) p];
-      final duplicate = others.isNotEmpty;
-      if (record.flags.duplicateBibNumber == duplicate &&
-          listEquals(record.flags.duplicatePlaces, others)) {
-        continue;
+    // Remove from database if there's a current race
+    if (_currentRace != null) {
+      try {
+        await storage.removeBibRecord(_currentRace!.raceId, index);
+      } catch (e) {
+        Logger.e('Failed to remove bib record from database: $e');
       }
-      final updated = record.copyWith(
-        flags: record.flags
-            .copyWith(duplicateBibNumber: duplicate, duplicatePlaces: others),
-      );
-      _rows[i].record = updated;
-      _rows[i].notifier.value = updated;
+    } else {
+      return;
     }
+
+    notifyListeners();
   }
 
   void clearBibRecords() {
@@ -198,15 +168,6 @@ class BibNumberDataController extends ChangeNotifier {
     }
     _rows.clear();
     notifyListeners();
-  }
-
-  /// Clears every bib recorded for the current race, on screen and saved.
-  ///
-  /// [clearBibRecords] only empties the list on screen, for switching races,
-  /// where saving would wipe the race being left.
-  Future<void> clearRecordedBibs() async {
-    clearBibRecords();
-    await _persistBibOrder();
   }
 
   /// Sets the current race
@@ -231,41 +192,27 @@ class BibNumberDataController extends ChangeNotifier {
   /// the end (e.g. [_loadBibRecords]).
   int addBibRecordSilent(BibDatumRecord record) {
     final newIndex = _rows.length;
-    _rows.add(_createRow(record));
-    return newIndex;
-  }
 
-  /// Puts [record] in at [index], moving everyone from there down a place:
-  /// a runner the volunteer missed, found when checking against a written
-  /// list of finishers.
-  Future<void> insertBibRecord(int index, BibDatumRecord record) async {
-    if (index < 0 || index > _rows.length) return;
-    _rows.insert(index, _createRow(record));
-    // Places after it move down, so duplicates name new places.
-    refreshDuplicateFlags();
-    notifyListeners();
-    await _persistBibOrder();
-  }
-
-  _BibRow _createRow(BibDatumRecord record) {
     final controller = _textInputFactory.createController(record.bib);
     final focusNode = _textInputFactory.createFocusNode();
     void focusListener() {
       keyboardVisibleNotifier.value = focusNode.hasFocus;
       if (!focusNode.hasFocus) {
-        _persistBibOrder();
+        _saveBibRecordOnFocusLoss(newIndex);
       }
     }
 
     focusNode.addListener(focusListener);
 
-    return _BibRow(
+    _rows.add(_BibRow(
       record: record,
       controller: controller,
       focusNode: focusNode,
       focusListener: focusListener,
       notifier: ValueNotifier(record),
-    );
+    ));
+
+    return newIndex;
   }
 
   /// Updates a bib record without notifying listeners.
@@ -405,7 +352,7 @@ class BibNumberDataController extends ChangeNotifier {
     // Iterate in reverse to preserve indices while removing
     for (var i = _rows.length - 1; i >= 0; i--) {
       if (_rows[i].record.bib.isEmpty) {
-        await removeBibRecord(i);
+        removeBibRecord(i);
       }
     }
     return true;

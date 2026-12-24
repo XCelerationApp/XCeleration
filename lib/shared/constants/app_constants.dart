@@ -66,12 +66,11 @@ class AppConstants {
   static const String raceCreated = 'Race created successfully';
   static const String deviceConnected = 'Device connected successfully';
 
-  // URLs. The app's website; xceleration.app does not resolve.
-  static const String privacyPolicyUrl =
-      'https://xceleration-app.github.io/privacy-policy.html';
-  static const String termsUrl = 'https://xceleration-app.github.io/terms.html';
-  static const String supportUrl =
-      'https://xceleration-app.github.io/support.html';
+  // URLs
+  static const String accountDeletionUrl =
+      'https://xceleration.app/delete-account';
+  static const String deleteUserFunctionUrl =
+      'https://rpxgjvafciqxjrcpwgxl.supabase.co/functions/v1/delete-user';
 }
 
 /// Event type constants for the EventBus

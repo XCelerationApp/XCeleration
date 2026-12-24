@@ -10,6 +10,7 @@ import 'package:xceleration/core/components/textfield_utils.dart';
 import '../controller/race_screen_controller.dart';
 import '../controller/race_form_state.dart';
 import 'inline_editable_field.dart';
+import 'dart:io';
 import '../../../shared/models/database/race.dart';
 
 class RaceDetailsTab extends StatelessWidget {
@@ -21,40 +22,41 @@ class RaceDetailsTab extends StatelessWidget {
   });
 
   Widget _buildLocationEditWidget(BuildContext context) {
-    // Typed, like "Crystal Springs". A locate button used to fill in the
-    // phone's street address or coordinates, which coaches found confusing.
-    return Focus(
-      onFocusChange: (hasFocus) {
-        if (!hasFocus) {
-          controller.handleFieldFocusLoss(context, RaceField.location);
-        }
-      },
-      child: buildTextField(
-        context: context,
-        controller: controller.form.locationController,
-        hint: 'Where is the race? e.g. Crystal Springs',
-        error: controller.form.errorFor(RaceField.location),
-        onChanged: (_) => controller.trackFieldChange(RaceField.location),
-        keyboardType: TextInputType.text,
-      ),
-    );
-  }
-
-  Widget _buildDateEditWidget(BuildContext context) {
-    // A calendar, not typing a date in a set format.
-    return buildTextField(
-      context: context,
-      controller: controller.form.dateController,
-      hint: 'Tap to pick a date',
-      error: controller.form.errorFor(RaceField.date),
-      readOnly: true,
-      onTap: () => controller.selectDate(context),
-      suffixIcon: IconButton(
-        tooltip: 'Pick a date',
-        icon: const Icon(Icons.calendar_today, color: AppColors.primaryColor),
-        onPressed: () => controller.selectDate(context),
-      ),
-      onChanged: (_) => controller.trackFieldChange(RaceField.date),
+    return Row(
+      children: [
+        Expanded(
+          flex: 2,
+          child: Focus(
+            onFocusChange: (hasFocus) {
+              if (!hasFocus) {
+                controller.handleFieldFocusLoss(context, RaceField.location);
+              }
+            },
+            child: buildTextField(
+              context: context,
+              controller: controller.form.locationController,
+              hint: (Platform.isIOS || Platform.isAndroid)
+                  ? 'Other location'
+                  : 'Enter race location',
+              error: controller.form.errorFor(RaceField.location),
+              onChanged: (_) => controller.trackFieldChange(RaceField.location),
+              keyboardType: TextInputType.text,
+            ),
+          ),
+        ),
+        if (controller.isLocationButtonVisible &&
+            (Platform.isIOS || Platform.isAndroid)) ...[
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            flex: 1,
+            child: IconButton(
+              icon:
+                  const Icon(Icons.my_location, color: AppColors.primaryColor),
+              onPressed: () => controller.getCurrentLocation(context),
+            ),
+          ),
+        ]
+      ],
     );
   }
 
@@ -105,27 +107,12 @@ class RaceDetailsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Rebuilt whenever the race or its form changes. The race screen above
-    // only rebuilds for a few things, so tapping a field's pencil marked it
-    // for editing without redrawing it, and the pencil seemed to do nothing.
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) => _buildDetails(context),
-    );
-  }
-
-  Widget _buildDetails(BuildContext context) {
     final race = controller.race;
     final raceRunners = controller.raceRunners;
     final teams = controller.teams;
     final canEdit = controller.canEdit;
     final runnerCount = raceRunners.length;
-    // A runner's team counts even if it was never added to the race itself:
-    // races that came from another phone before those links synced lack them.
-    final teamCount = {
-      for (final team in teams) team.teamId,
-      for (final runner in raceRunners) runner.team.teamId,
-    }.length;
+    final teamCount = teams.length;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
@@ -140,9 +127,10 @@ class RaceDetailsTab extends StatelessWidget {
             label: 'Location',
             icon: Icons.location_on,
             textController: controller.form.locationController,
-            hint: 'Where is the race?',
+            hint: (Platform.isIOS || Platform.isAndroid)
+                ? 'Other location'
+                : 'Enter race location',
             error: controller.form.errorFor(RaceField.location),
-            maxDisplayLines: 2,
             customEditWidget: _buildLocationEditWidget(context),
           ),
           InlineEditableField(
@@ -151,12 +139,16 @@ class RaceDetailsTab extends StatelessWidget {
             label: 'Race Date',
             icon: Icons.calendar_today,
             textController: controller.form.dateController,
-            hint: 'Tap to pick a date',
+            hint: 'YYYY-MM-DD',
             error: controller.form.errorFor(RaceField.date),
-            customEditWidget: _buildDateEditWidget(context),
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.calendar_today,
+                  color: AppColors.primaryColor),
+              onPressed: () => controller.selectDate(context),
+            ),
             getDisplayValue: () {
               if (race.raceDate != null) {
-                return DateFormat('EEE, MMM d, yyyy').format(race.raceDate!);
+                return DateFormat('yyyy-MM-dd').format(race.raceDate!);
               }
               return 'Not set';
             },
@@ -176,23 +168,23 @@ class RaceDetailsTab extends StatelessWidget {
             },
           ),
 
-          Builder(
-            builder: (context) {
-              final isViewMode = !canEdit ||
-                  race.flowState == Race.FLOW_FINISHED ||
-                  race.flowState == Race.FLOW_POST_RACE;
-              return _TeamsRow(
-                teamCount: teamCount,
-                runnerCount: runnerCount,
-                onTap: () =>
-                    controller.loadRunnersManagementScreenWithConfirmation(
-                        context,
-                        isViewMode: isViewMode),
-              );
-            },
-          ),
-          // Room to scroll the last row above the Save Changes bar.
-          const SizedBox(height: AppSpacing.xxxl * 2),
+          const SizedBox(height: AppSpacing.lg),
+          if (runnerCount > 0)
+            Builder(
+                  builder: (context) {
+                    final isViewMode = !canEdit ||
+                        race.flowState == Race.FLOW_FINISHED ||
+                        race.flowState == Race.FLOW_POST_RACE;
+                    return _TeamsRow(
+                      teamCount: teamCount,
+                      runnerCount: runnerCount,
+                      onTap: () =>
+                          controller.loadRunnersManagementScreenWithConfirmation(
+                              context,
+                              isViewMode: isViewMode),
+                    );
+                  },
+                )
         ],
       ),
     );
@@ -228,6 +220,7 @@ class _TeamsRowState extends State<_TeamsRow> {
         duration: AppAnimations.fast,
         curve: AppAnimations.spring,
         margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+        padding: const EdgeInsets.all(AppSpacing.xs),
         decoration: BoxDecoration(
           color: _pressed
               ? AppColors.primaryColor.withValues(alpha: AppOpacity.faint)
@@ -244,7 +237,6 @@ class _TeamsRowState extends State<_TeamsRow> {
               ),
               child: Icon(Icons.group_rounded,
                   color: AppColors.primaryColor, size: 22),
-              // Same size as the other rows' icons, so they line up.
             ),
             const SizedBox(width: AppSpacing.lg),
             Expanded(
@@ -259,15 +251,11 @@ class _TeamsRowState extends State<_TeamsRow> {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    widget.runnerCount == 0
-                        ? 'None yet. Tap to add'
-                        : '${widget.teamCount} team${widget.teamCount == 1 ? '' : 's'}, ${widget.runnerCount} runner${widget.runnerCount == 1 ? '' : 's'}',
+                    '${widget.teamCount} team${widget.teamCount == 1 ? '' : 's'}, ${widget.runnerCount} runner${widget.runnerCount == 1 ? '' : 's'}',
                     style: AppTypography.bodySemibold.copyWith(
-                      color: widget.runnerCount == 0
-                          ? AppColors.primaryColor
-                          : AppColors.darkColor,
+                      color: AppColors.darkColor,
                     ),
-                    maxLines: 2,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],

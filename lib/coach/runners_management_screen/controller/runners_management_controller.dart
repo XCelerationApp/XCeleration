@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/app_error.dart';
 import 'package:xceleration/core/repositories/i_race_repository.dart';
 import 'package:xceleration/core/repositories/i_runner_repository.dart';
 import 'package:xceleration/core/repositories/i_team_repository.dart';
@@ -19,17 +18,12 @@ import '../../../shared/models/database/team.dart';
 import '../../../core/components/create_team_sheet.dart';
 import '../widgets/existing_teams_browser_sheet.dart';
 import '../widgets/edit_team_sheet.dart';
-import '../widgets/saved_bib_choices_sheet.dart';
 import '../../../shared/models/database/race_participant.dart';
 import '../widgets/add_runners_to_team_sheet.dart';
 import '../widgets/add_runner_choice_sheet.dart';
 import '../widgets/add_team_choice_sheet.dart';
 import '../widgets/imported_runners_selection_sheet.dart';
-import '../widgets/recent_spreadsheets_sheet.dart';
 import '../widgets/spreadsheet_load_sheet.dart';
-import '../services/roster_importer.dart';
-import '../services/roster_update.dart';
-import '../widgets/roster_update_preview.dart';
 
 class RunnersManagementController with ChangeNotifier {
   final VoidCallback? onBack;
@@ -53,6 +47,7 @@ class RunnersManagementController with ChangeNotifier {
   // UI state
   bool isLoading = true;
   int totalRunnerCount = 0;
+  String searchAttribute = 'All';
   final TextEditingController searchController = TextEditingController();
 
   // Store initial state to compare with final state
@@ -130,9 +125,31 @@ class RunnersManagementController with ChangeNotifier {
   Future<Map<Team, List<RaceRunner>>> get filteredSearchResults =>
       masterRace.filteredSearchResults;
 
-  /// Searches names, bibs, grades and teams together.
+  void setSearchAttribute(String value) {
+    searchAttribute = value;
+    notifyListeners();
+    filterRaceRunners(searchController.text.trim());
+  }
+
   Future<void> filterRaceRunners(String query) async {
-    await masterRace.searchRaceRunners(query, 'all');
+    final searchAttr = (() {
+      switch (searchAttribute) {
+        case 'All':
+          return 'all';
+        case 'Bib Number':
+          return 'bib';
+        case 'Name':
+          return 'name';
+        case 'Grade':
+          return 'grade';
+        case 'Team':
+          return 'team';
+        default:
+          return 'all';
+      }
+    })();
+
+    await masterRace.searchRaceRunners(query, searchAttr);
     notifyListeners();
   }
 
@@ -196,11 +213,8 @@ class RunnersManagementController with ChangeNotifier {
             await handleRunnerSubmission(context, raceRunner);
           },
           submitButtonText: raceRunner == null ? 'Create' : 'Save',
-          useSheetLayout: false,
+          useSheetLayout: true,
           showBibField: true,
-          onRemove: raceRunner == null
-              ? null
-              : () => _confirmRemove(context, raceRunner),
         ),
         title: title,
       );
@@ -209,39 +223,8 @@ class RunnersManagementController with ChangeNotifier {
     }
   }
 
-  /// Asks, then takes [raceRunner] out of this race and closes their sheet.
-  /// They stay on their team, with any past results.
-  Future<void> _confirmRemove(
-      BuildContext context, RaceRunner raceRunner) async {
-    final name = raceRunner.runner.name ?? 'this runner';
-    final confirmed = await DialogUtils.showConfirmationDialog(
-      context,
-      title: 'Remove $name?',
-      content: 'They come off this race only. They stay on '
-          '${raceRunner.team.name ?? 'their team'}, and past results are kept.',
-      confirmText: 'Remove',
-      cancelText: 'Cancel',
-      destructive: true,
-    );
-    if (!confirmed || !context.mounted) return;
-    try {
-      await deleteRaceRunner(raceRunner);
-      await forceRefresh();
-    } catch (e) {
-      if (context.mounted) {
-        DialogUtils.showErrorDialog(context,
-            message: 'Could not remove the runner. Please try again.');
-      }
-      return;
-    }
-    if (context.mounted) Navigator.of(context).pop();
-  }
-
-  /// Saves [raceRunner], then closes their sheet unless [close] is false (the
-  /// Add Runner sheet closes itself, or stays open for Add & Next).
   Future<void> handleRunnerSubmission(
-      BuildContext context, RaceRunner raceRunner,
-      {bool close = true}) async {
+      BuildContext context, RaceRunner raceRunner) async {
     try {
       final int targetTeamId = raceRunner.team.teamId!;
       final existingRunner =
@@ -254,8 +237,7 @@ class RunnersManagementController with ChangeNotifier {
       if (existingRunner != null &&
           existingRunner.runnerId != raceRunner.runner.runnerId) {
         await _handleBibConflict(
-            context, raceRunner, existingRunner, targetTeamId,
-            close: close);
+            context, raceRunner, existingRunner, targetTeamId);
         return;
       }
 
@@ -270,11 +252,9 @@ class RunnersManagementController with ChangeNotifier {
       await forceRefresh();
 
       // Close the sheet
-      if (close && context.mounted) {
+      if (context.mounted) {
         Navigator.of(context).pop();
       }
-    } on DataInUseException {
-      rethrow; // carries a message for the user
     } catch (e) {
       Logger.e('Error handling runner submission: $e');
       throw Exception('Failed to save runner: $e');
@@ -285,22 +265,9 @@ class RunnersManagementController with ChangeNotifier {
     BuildContext context,
     RaceRunner raceRunner,
     Runner existingRunner,
-    int targetTeamId, {
-    bool close = true,
-  }) async {
+    int targetTeamId,
+  ) async {
     final int? oldRunnerId = raceRunner.runner.runnerId;
-
-    // This merge deletes the edited runner at the end. Check before changing
-    // anything: deleting a runner cascades to their saved race results.
-    if (oldRunnerId != null &&
-        oldRunnerId != existingRunner.runnerId &&
-        await _runners.countRaceResults(oldRunnerId) > 0) {
-      throw DataInUseException(
-          'Bib ${raceRunner.runner.bibNumber} already belongs to '
-          '${existingRunner.name ?? 'another runner'}, and this runner has '
-          'saved race results, so the two cannot be merged. Use a different '
-          'bib number.');
-    }
 
     // Remove current runner's race mapping if it exists
     if (oldRunnerId != null) {
@@ -334,7 +301,7 @@ class RunnersManagementController with ChangeNotifier {
 
     // Force refresh and close
     await forceRefresh();
-    if (close && context.mounted) {
+    if (context.mounted) {
       Navigator.of(context).pop();
     }
   }
@@ -356,21 +323,6 @@ class RunnersManagementController with ChangeNotifier {
 
   Future<void> _updateExistingRunner(
       RaceRunner raceRunner, int targetTeamId) async {
-    // Other runners with this bib are deleted below; refuse before changing
-    // anything if one of them has saved race results.
-    final duplicates = [
-      for (final r in await _runners.getRunnersByBibAll(raceRunner.runner.bibNumber!))
-        if (r.runnerId != null && r.runnerId != raceRunner.runner.runnerId) r,
-    ];
-    for (final r in duplicates) {
-      if (await _runners.countRaceResults(r.runnerId!) > 0) {
-        throw DataInUseException(
-            'Another runner (${r.name ?? 'unnamed'}) also has bib '
-            '${r.bibNumber} and has saved race results. Use a different bib '
-            'number.');
-      }
-    }
-
     // Update runner details and team mappings
     await _races.updateRunnerWithTeams(
       runner: raceRunner.runner,
@@ -434,22 +386,15 @@ class RunnersManagementController with ChangeNotifier {
   // TEAM OPERATIONS
   // ============================================================================
 
-  /// Creates [team], returning why it could not be created, or null on success.
-  ///
-  /// A name already in use used to return quietly and the sheet closed as
-  /// though the team had been made. Team names are unique across the whole
-  /// app, not just this race, so this happens to a coach who has the name on
-  /// another race.
-  Future<AppError?> createTeam(Team team) async {
-    if (team.name == null || team.name!.trim().isEmpty) {
-      return const AppError(userMessage: 'Enter a team name.');
-    }
+  Future<void> createTeam(Team team) async {
+    if (team.name == null || team.name!.trim().isEmpty) return;
 
     try {
+      // Check if team already exists
       final existingTeam = await masterRace.getTeamByName(team.name!);
       if (existingTeam != null) {
-        return AppError(
-            userMessage: 'A team named "${team.name}" already exists.');
+        // Team already exists, do nothing
+        return;
       }
 
       // Persist team and capture newly assigned id
@@ -461,13 +406,9 @@ class RunnersManagementController with ChangeNotifier {
         colorOverride: team.color?.toARGB32(),
       ));
       await forceRefresh();
-      return null;
     } catch (e) {
       Logger.e('Error creating team: $e');
-      return AppError(
-        userMessage: 'Could not create the team. Please try again.',
-        originalException: e,
-      );
+      throw Exception('Failed to create team: $e');
     }
   }
 
@@ -506,42 +447,14 @@ class RunnersManagementController with ChangeNotifier {
     );
   }
 
-  /// Imports whole teams from a spreadsheet. Each row goes to the team in
-  /// its Team (or School) column, created if the coach has no such team. A
-  /// sheet with no team column is for one team, which the coach names.
   Future<void> showImportTeamFromSpreadsheet(BuildContext context) async {
-    final rows = await pickSpreadsheetRows(context);
-    if (rows == null || !context.mounted) return;
-
-    Team? intoTeam;
-    if (rows.runners.any((r) => (r['team'] as String?)?.isNotEmpty != true)) {
-      // Some rows name no team: ask which team they are on.
-      await DialogUtils.showMessageDialog(
-        context,
-        title: 'Which Team?',
-        message: rows.runners.every((r) => r['team'] == null)
-            ? 'This spreadsheet has no Team column, so its runners go on one '
-                'team. Create that team next. To import several teams at '
-                'once, add a Team column.'
-            : 'Some rows have no team. Create the team they go on next.',
-        doneText: 'Next',
-      );
-      if (!context.mounted) return;
-      intoTeam = await _createTeamForImport(context);
-      if (intoTeam == null || !context.mounted) return;
-    }
-    await _importRows(context, rows, intoTeam: intoTeam);
-  }
-
-  /// Opens Create Team and returns the saved team, or null if cancelled.
-  Future<Team?> _createTeamForImport(BuildContext context) async {
-    final createdTeam = await sheet(
-      context: context,
-      title: 'Create New Team',
-      body: CreateTeamSheet(masterRace: masterRace, createTeam: createTeam),
+    // TODO(XCE-257): implement full team import from spreadsheet
+    if (!context.mounted) return;
+    DialogUtils.showMessageDialog(
+      context,
+      title: 'Coming Soon',
+      message: 'This feature is not yet enabled.',
     );
-    if (createdTeam is! Team) return null;
-    return await _teams.getTeamByName(createdTeam.name ?? '');
   }
 
   Future<void> showCreateTeamSheet(BuildContext context) async {
@@ -562,7 +475,7 @@ class RunnersManagementController with ChangeNotifier {
           (t) => t.name == createdTeam.name,
           orElse: () => createdTeam);
       if (!context.mounted) return;
-      await showAddRunnerChoiceSheet(context, persisted);
+      await showAddRunnersToTeamSheet(context, persisted);
     }
   }
 
@@ -589,13 +502,13 @@ class RunnersManagementController with ChangeNotifier {
       BuildContext context, Team team) async {
     await sheet(
       context: context,
-      title: 'Add Runner to ${team.name ?? team.abbreviation ?? "Team"}',
+      title: 'Add Runner to ${team.abbreviation ?? team.name ?? "Team"}',
       body: AddRunnersToTeamSheet(
         team: team,
         raceId: masterRace.raceId,
         getRunnerByBib: _runners.getRunnerByBib,
         onSubmit: (raceRunner) async {
-          await handleRunnerSubmission(context, raceRunner, close: false);
+          await handleRunnerSubmission(context, raceRunner);
         },
       ),
     );
@@ -690,13 +603,12 @@ class RunnersManagementController with ChangeNotifier {
           }
         }
 
-        // The runner count and search box read from the refreshed race; the
-        // list alone updated, so they stayed hidden until the page reopened.
-        await forceRefresh();
         if (context.mounted) {
-          final n = selectedTeams.length;
-          DialogUtils.showSuccessDialog(context,
-              message: 'Added $n team${n == 1 ? '' : 's'} to the race.');
+          DialogUtils.showMessageDialog(
+            context,
+            title: 'Teams Added',
+            message: 'Added ${selectedTeams.length} team(s) to race',
+          );
         }
       }
     } catch (e) {
@@ -766,249 +678,202 @@ class RunnersManagementController with ChangeNotifier {
   }
 
   Future<void> loadSpreadsheet(BuildContext context, Team team) async {
-    final rows = await pickSpreadsheetRows(context);
-    if (rows == null || !context.mounted) return;
-    // Imported onto this team: a Team column in the sheet is ignored here,
-    // since the coach chose the team by tapping its + Runner button.
-    final onThisTeam = SpreadsheetRows([
-      for (final row in rows.runners) {...row}..remove('team'),
-    ], rows.skipped);
-    await _importRows(context, onThisTeam, intoTeam: team);
-  }
-
-  /// Asks where the spreadsheet is, reads it, and returns its rows, or null
-  /// when cancelled or when there was nothing to import (already said).
-  Future<SpreadsheetRows?> pickSpreadsheetRows(BuildContext context) async {
-    final action = await showSpreadsheetLoadSheet(context);
-    if (action == null || !context.mounted) return null;
+    final bool? useGoogleDrive = await showSpreadsheetLoadSheet(context);
+    if (useGoogleDrive == null) return;
+    if (!context.mounted) return;
 
     try {
-      final SpreadsheetRows importData;
-      if (action == SpreadsheetImportAction.recent) {
-        final file = await sheet(
-          context: context,
-          title: 'Previously Selected',
-          body: const RecentSpreadsheetsSheet(),
-        );
-        if (file == null || !context.mounted) return null;
-        importData = await processSpreadsheetFromFile(context, file);
-      } else {
-        importData = await processSpreadsheet(
-          context,
-          useGoogleDrive: action == SpreadsheetImportAction.googleDrive,
-        );
+      final List<Map<String, dynamic>> importData = await processSpreadsheet(
+        context,
+        useGoogleDrive: useGoogleDrive,
+      );
+
+      if (importData.isEmpty) {
+        if (context.mounted) {
+          DialogUtils.showErrorDialog(context,
+              message: 'No Valid Runners Loaded');
+        }
+        return;
       }
 
-      if (importData.runners.isEmpty) {
-        final skipped = importData.skipped;
-        if (skipped.isNotEmpty && context.mounted) {
-          DialogUtils.showMessageDialog(
-            context,
-            title: 'No Runners Found',
-            message: 'None of the rows could be imported:\n\n'
-                '${skipped.take(5).join('\n')}'
-                '${skipped.length > 5 ? '\n…and ${skipped.length - 5} more' : ''}'
-                '\n\nEach runner needs a name, a grade from 9 to 12, and a '
-                'bib number.',
-          );
-        }
-        return null;
-      }
-      return importData;
+      if (!context.mounted) return;
+      await _importRunnersFromData(context, team, importData);
     } catch (e) {
       Logger.e('Error handling spreadsheet load: $e');
       if (context.mounted) {
         DialogUtils.showMessageDialog(
           context,
-          title: 'Could Not Import',
-          message: 'The spreadsheet could not be read. Check it is a CSV, '
-              'Excel (.xlsx) or Google Sheets file and try again.',
+          title: 'Error',
+          message: 'Error importing runners: $e',
         );
       }
-      return null;
     }
   }
 
-  /// Lets the coach choose which rows to add, adds them, then settles any
-  /// runner saved before with a different name or grade.
-  Future<void> _importRows(
+  Future<void> _importRunnersFromData(
     BuildContext context,
-    SpreadsheetRows rows, {
-    Team? intoTeam,
-  }) async {
-    final selectedRows = await sheet(
-      context: context,
-      title: 'Select Runners to Add',
-      body: ImportedRunnersSelectionSheet(
-        importedRunners: rows.runners,
-        skippedRows: rows.skipped,
-      ),
-    ) as List<Map<String, dynamic>>?;
-    if (selectedRows == null || selectedRows.isEmpty) return;
-
-    final importer = RosterImporter(
-      raceId: masterRace.raceId,
-      runners: _runners,
-      teams: _teams,
-      races: _races,
-    );
-    final RosterImportResult result;
-    try {
-      result = await importer.importRows(selectedRows, intoTeam: intoTeam);
-    } catch (e) {
-      Logger.e('Error importing runners: $e');
-      if (context.mounted) {
-        DialogUtils.showErrorDialog(context,
-            message: 'Could not add the runners. Please try again.');
-      }
-      await forceRefresh();
-      return;
-    }
-    await forceRefresh();
-    if (!context.mounted) return;
-    await _settleConflicts(context, importer, result.conflicts);
-
-    if (!context.mounted) return;
-    DialogUtils.showSuccessDialog(context, message: _describe(result));
-  }
-
-  /// Shows every bib already saved with other details in one list, and
-  /// takes the spreadsheet's details for the ones the coach picks. Closing
-  /// the list keeps every saved runner as it was.
-  Future<void> _settleConflicts(
-    BuildContext context,
-    RosterImporter importer,
-    List<RunnerDetailsConflict> conflicts,
+    Team team,
+    List<Map<String, dynamic>> importData,
   ) async {
-    if (conflicts.isEmpty) return;
-    final useSheet = await sheet(
-      context: context,
-      title: conflicts.length == 1
-          ? 'Bib ${conflicts.single.existing.bibNumber} Is Already Saved'
-          : '${conflicts.length} Bibs Are Already Saved',
-      body: SavedBibChoicesSheet(conflicts: conflicts),
-    ) as List<RunnerDetailsConflict>?;
-    if (useSheet == null || useSheet.isEmpty) return;
-    for (final conflict in useSheet) {
-      await importer.useSpreadsheetDetails(conflict);
-    }
-    await forceRefresh();
-  }
+      // Let the user select which imported rows to add
+      final selectedRows = await sheet(
+        context: context,
+        title: 'Select Runners to Add',
+        body: ImportedRunnersSelectionSheet(importedRunners: importData),
+      ) as List<Map<String, dynamic>>?;
 
-  /// Brings [team] in line with a newer copy of its roster spreadsheet,
-  /// after showing the coach what will change.
-  Future<void> updateTeamFromSpreadsheet(
-      BuildContext context, Team team) async {
-    final rows = await pickSpreadsheetRows(context);
-    if (rows == null || !context.mounted) return;
-
-    final forTeam = rowsForTeam(rows.runners, team);
-    if (forTeam.isEmpty) {
-      await DialogUtils.showMessageDialog(
-        context,
-        title: 'No Runners for ${team.name}',
-        message: 'The spreadsheet\'s Team column does not list '
-            '${team.name}. Check the team name matches, or pick the sheet '
-            'with just this team on it.',
-      );
-      return;
-    }
-
-    try {
-      final plan = planRosterUpdate(
-        current: await _runners.getTeamRunners(team.teamId!),
-        rows: forTeam,
-      );
-      if (!context.mounted) return;
-      if (plan.isEmpty) {
-        DialogUtils.showSuccessDialog(context,
-            message: '${team.name} already matches the spreadsheet.');
+      // If user cancels or selects none, stop silently
+      if (selectedRows == null || selectedRows.isEmpty) {
         return;
       }
 
-      final confirmed = await sheet(
-        context: context,
-        title: 'Update ${team.name}',
-        body: RosterUpdatePreview(plan: plan),
-      );
-      if (confirmed != true || !context.mounted) return;
+      // Track conflicts where an existing runner (by bib) has different details
+      final conflicts = <Map<String, Runner>>[];
 
-      final updater = RosterUpdater(
-        raceId: masterRace.raceId,
-        runners: _runners,
-        teams: _teams,
-        races: _races,
-      );
-      final result = await updater.apply(plan, team);
-      await forceRefresh();
-      if (!context.mounted) return;
+      // Clear filtered search results cache to prevent stale data
+      masterRace.invalidateCache();
 
-      final importer = RosterImporter(
-        raceId: masterRace.raceId,
-        runners: _runners,
-        teams: _teams,
-        races: _races,
-      );
-      await _settleConflicts(context, importer, result.imported.conflicts);
-      if (!context.mounted) return;
+      // First pass: add all non-conflicting runners immediately
+      for (final data in selectedRows) {
+        final String name = (data['name'] as String?)?.trim() ?? '';
+        final int grade = (data['grade'] as int?) ?? 0;
+        final String bib = (data['bib'] as String?)?.trim() ?? '';
 
-      if (result.bibTaken.isNotEmpty) {
-        await DialogUtils.showMessageDialog(
-          context,
-          title: 'Some Bibs Are Taken',
-          message: 'These bibs already belong to other runners, so these '
-              'runners kept their old ones:\n\n'
-              '${result.bibTaken.map((c) => '${c.after.name}: bib ${c.after.bibNumber}').join('\n')}',
-        );
+        if (name.isEmpty || bib.isEmpty || grade <= 0) {
+          Logger.d(
+              'Skipping invalid spreadsheet row: name="$name", grade=$grade, bib="$bib"');
+          continue;
+        }
+
+        final existingRunner = await _runners.getRunnerByBib(bib);
+        if (existingRunner != null) {
+          final bool sameDetails = (existingRunner.name == name) &&
+              ((existingRunner.grade ?? 0) == grade);
+
+          // Ensure global roster mapping so team->runners queries work
+          await _runners.addRunnerToTeam(team.teamId!, existingRunner.runnerId!);
+
+          // If already in this race, update team if needed; otherwise add to race
+          final existingRaceParticipant =
+              await _races.getRaceParticipantByBib(masterRace.raceId, bib);
+          if (existingRaceParticipant == null) {
+            await masterRace.addRaceParticipant(RaceParticipant(
+              raceId: masterRace.raceId,
+              runnerId: existingRunner.runnerId!,
+              teamId: team.teamId!,
+            ));
+          } else if (existingRaceParticipant.teamId != team.teamId) {
+            await _races.updateRaceParticipantTeam(
+              raceId: masterRace.raceId,
+              runnerId: existingRunner.runnerId!,
+              newTeamId: team.teamId!,
+            );
+            await masterRace.updateRaceParticipant(RaceParticipant(
+              raceId: masterRace.raceId,
+              runnerId: existingRunner.runnerId!,
+              teamId: team.teamId!,
+            ));
+          }
+
+          if (!sameDetails) {
+            // Keep the imported values we want to apply if user confirms overwrite
+            final replacement =
+                Runner(name: name, bibNumber: bib, grade: grade);
+            conflicts
+                .add({'existing': existingRunner, 'replacement': replacement});
+          }
+          continue;
+        }
+
+        // Create brand-new runner
+        final newRunner = Runner(name: name, bibNumber: bib, grade: grade);
+        final newRunnerId = await _runners.createRunner(newRunner);
+        await _runners.addRunnerToTeam(team.teamId!, newRunnerId);
+        await masterRace.addRaceParticipant(RaceParticipant(
+          raceId: masterRace.raceId,
+          runnerId: newRunnerId,
+          teamId: team.teamId!,
+        ));
+      }
+
+      // Resolve conflicts interactively, one-by-one
+      if (conflicts.isNotEmpty) {
         if (!context.mounted) return;
-      }
-      DialogUtils.showSuccessDialog(context,
-          message: _describeUpdate(team, result));
-    } catch (e) {
-      Logger.e('Error updating team from spreadsheet: $e');
-      await forceRefresh();
-      if (context.mounted) {
-        DialogUtils.showErrorDialog(context,
-            message: 'Could not update ${team.name}. Please try again.');
-      }
-    }
-  }
+        for (final entry in conflicts) {
+          final existing = entry['existing']!;
+          final replacement = entry['replacement']!;
+          if (!context.mounted) return;
 
-  static String _describeUpdate(Team team, RosterUpdateResult r) {
-    String n(int count, String what) => '$count $what';
-    final parts = [
-      if (r.imported.total > 0) n(r.imported.total, 'added'),
-      if (r.changed > 0) n(r.changed, 'changed'),
-      if (r.removed > 0) n(r.removed, 'removed'),
-    ];
-    return parts.isEmpty
-        ? '${team.name} is up to date.'
-        : 'Updated ${team.name}: ${parts.join(', ')}.';
-  }
+          final overwrite = await DialogUtils.showConfirmationDialog(
+            context,
+            title: 'Resolve Conflict (Bib ${existing.bibNumber})',
+            content:
+                'Existing: ${existing.name} (Grade ${existing.grade})\nSpreadsheet: ${replacement.name} (Grade ${replacement.grade})\n\nUse spreadsheet values?',
+            confirmText: 'Overwrite',
+            cancelText: 'Keep Existing',
+          );
 
-  static String _describe(RosterImportResult r) {
-    final parts = <String>[
-      'Added ${r.total} runner${r.total == 1 ? '' : 's'}',
-      if (r.teamsAdded.length > 1) 'on ${r.teamsAdded.length} teams',
-      if (r.teamsAdded.length == 1) 'to ${r.teamsAdded.first}',
-    ];
-    // Nothing added to the race when every team was left out of it.
-    var message =
-        r.total == 0 && r.savedOnly > 0 ? '' : '${parts.join(' ')}.';
-    if (r.teamsCreated.isNotEmpty) {
-      message += ' New team${r.teamsCreated.length == 1 ? '' : 's'}: '
-          '${r.teamsCreated.join(', ')}.';
-    }
-    if (r.teamsSavedOnly.isNotEmpty) {
-      message += ' Saved ${r.teamsSavedOnly.join(', ')} '
-          '(${r.savedOnly} runner${r.savedOnly == 1 ? '' : 's'}) without '
-          'adding ${r.teamsSavedOnly.length == 1 ? 'it' : 'them'} to this '
-          'race.';
-    }
-    if (r.unplaced > 0) {
-      message += ' ${r.unplaced} had no team and were left out.';
-    }
-    return message.trim();
+          if (overwrite) {
+            // Update existing runner in place (keeps FKs intact)
+            await _runners.updateRunner(Runner(
+              runnerId: existing.runnerId!,
+              name: replacement.name,
+              bibNumber: replacement.bibNumber,
+              grade: replacement.grade,
+            ));
+
+            // Ensure team roster and race participation are correct
+            await _runners.addRunnerToTeam(team.teamId!, existing.runnerId!);
+            final existingRp = await _races.getRaceParticipant(
+              RaceParticipant(
+                  raceId: masterRace.raceId, runnerId: existing.runnerId!),
+            );
+            if (existingRp == null) {
+              await masterRace.addRaceParticipant(RaceParticipant(
+                raceId: masterRace.raceId,
+                runnerId: existing.runnerId!,
+                teamId: team.teamId!,
+              ));
+            } else if (existingRp.teamId != team.teamId) {
+              await _races.updateRaceParticipantTeam(
+                raceId: masterRace.raceId,
+                runnerId: existing.runnerId!,
+                newTeamId: team.teamId!,
+              );
+              await masterRace.updateRaceParticipant(RaceParticipant(
+                raceId: masterRace.raceId,
+                runnerId: existing.runnerId!,
+                teamId: team.teamId!,
+              ));
+            }
+          } else {
+            // Keep existing details but ensure proper mapping/team in this race
+            await _runners.addRunnerToTeam(team.teamId!, existing.runnerId!);
+            final rp = await _races.getRaceParticipantByBib(
+                masterRace.raceId, existing.bibNumber!);
+            if (rp == null) {
+              await masterRace.addRaceParticipant(RaceParticipant(
+                raceId: masterRace.raceId,
+                runnerId: existing.runnerId!,
+                teamId: team.teamId!,
+              ));
+            } else if (rp.teamId != team.teamId) {
+              await _races.updateRaceParticipantTeam(
+                raceId: masterRace.raceId,
+                runnerId: existing.runnerId!,
+                newTeamId: team.teamId!,
+              );
+              await masterRace.updateRaceParticipant(RaceParticipant(
+                raceId: masterRace.raceId,
+                runnerId: existing.runnerId!,
+                teamId: team.teamId!,
+              ));
+            }
+          }
+        }
+      }
+
+      onContentChanged?.call();
   }
 
   // ============================================================================
@@ -1036,13 +901,14 @@ class RunnersManagementController with ChangeNotifier {
     }
   }
 
-  Future<SpreadsheetImportAction?> showSpreadsheetLoadSheet(
-      BuildContext context) async {
-    return await sheet(
+  Future<bool?> showSpreadsheetLoadSheet(BuildContext context) async {
+    final result = await sheet(
       context: context,
-      title: 'Import from a Spreadsheet',
+      title: 'Import Runners',
+      titleSize: 24,
       body: const SpreadsheetLoadSheet(),
     );
+    return result?['useGoogleDrive'] ?? false;
   }
 
   @override

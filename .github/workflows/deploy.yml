@@ -9,19 +9,14 @@ jobs:
   detect-deployment-changes:
     name: Detect Deployment Changes
     runs-on: ubuntu-latest
-    # Deploy when dev, or a release/* branch, is merged to main. dev takes no
-    # merge commits, so when main's squashed history keeps dev -> main from
-    # merging, a release branch (main plus dev's files) goes up instead.
-    if: >-
-      github.event.pull_request.merged == true &&
-      (github.event.pull_request.head.ref == 'dev' ||
-       startsWith(github.event.pull_request.head.ref, 'release/'))
+    # Only deploy when PR from dev is merged to main
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.ref == 'dev'
     outputs:
       should-deploy: ${{ steps.changes.outputs.should-deploy }}
       code-changed: ${{ steps.changes.outputs.code-changed }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v6
         with:
           ref: main
           fetch-depth: 0
@@ -59,14 +54,14 @@ jobs:
     if: needs.detect-deployment-changes.outputs.should-deploy == 'true'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v6
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: true
 
       - name: Cache Flutter dependencies
-        uses: actions/cache@v6
+        uses: actions/cache@v5
         with:
           path: |
             ~/.pub-cache
@@ -100,9 +95,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          # Matches ci.yml. The app needs Dart 3.10, which 3.32.5 predates,
-          # so the release build failed at flutter pub get.
-          flutter-version: '3.41.2'
+          flutter-version: '3.32.5'
           cache: true
 
       - name: Get Flutter dependencies
@@ -137,16 +130,12 @@ jobs:
           bundler-cache: true
           working-directory: ./ios
 
-      - name: Create .env files
+      - name: Create .env file
         run: |
-          # App config: bundled into the app, so it must hold no secrets.
+          echo "Creating .env file for deployment..."
           echo "${{ secrets.DOTENV }}" > .env
-          # Build/signing secrets: read by fastlane only, never bundled.
-          echo "${{ secrets.FASTLANE_DOTENV }}" > ios/fastlane/.env
-          echo "✅ .env and ios/fastlane/.env created"
-
-      - name: Check bundled .env holds no build secrets
-        run: scripts/check_bundled_env.sh .env
+          echo "✅ .env file created in $(pwd)/.env"
+          ls -la .env
 
       - name: Configure Git for Match repository access
         run: |
@@ -180,8 +169,8 @@ jobs:
                -H "Accept: application/vnd.github.v3+json" \
                https://api.github.com/user || echo "❌ GitHub API access failed"
           
-          # Extract repository URL from ios/fastlane/.env and test access
-          MATCH_REPO_URL=$(grep "FASTLANE_MATCH_REPO_URL" ios/fastlane/.env | cut -d'=' -f2 | tr -d '"' | tr -d "'" || echo "not_found")
+          # Extract repository URL from .env and test access
+          MATCH_REPO_URL=$(grep "FASTLANE_MATCH_REPO_URL" .env | cut -d'=' -f2 | tr -d '"' | tr -d "'" || echo "not_found")
           echo "📍 Match repository URL: $MATCH_REPO_URL"
           
           if [ "$MATCH_REPO_URL" != "not_found" ] && [ -n "$MATCH_REPO_URL" ]; then
@@ -194,7 +183,7 @@ jobs:
                  -H "Accept: application/vnd.github.v3+json" \
                  "https://api.github.com/repos/$REPO_PATH" > /dev/null 2>&1 && echo "✅ Match repository accessible" || echo "❌ Cannot access Match repository"
           else
-            echo "⚠️ FASTLANE_MATCH_REPO_URL not found in ios/fastlane/.env"
+            echo "⚠️ FASTLANE_MATCH_REPO_URL not found in .env"
           fi
 
       - name: Restore keychain setup

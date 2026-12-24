@@ -6,13 +6,9 @@ import 'package:flutter/material.dart';
 import '../../../../core/utils/enums.dart';
 import '../../../../core/services/device_connection_service.dart';
 import '../../../../core/utils/encode_utils.dart';
+import '../steps/review_runners/review_runners_step.dart';
 import '../steps/share_race/share_race_step.dart';
-import '../../../../core/components/device_connection_widget.dart';
-import '../../../../core/components/dialog_utils.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/theme/typography.dart';
-import '../../../../core/utils/sheet_utils.dart';
+import '../steps/flow_complete/pre_race_flow_complete_step.dart';
 
 /// Function type that matches the [showFlow] top-level function signature,
 /// used to allow injection in tests.
@@ -32,7 +28,10 @@ class PreRaceController {
   final Future<String> Function(MasterRace) encodeBibData;
   final ShowFlowFn _showFlow;
 
+  late ReviewRunnersStep _reviewRunnersStep;
   late ShareRaceStep _shareRaceStep;
+  late PreRaceFlowCompleteStep _preRaceFlowCompleteStep;
+  int? _lastStepIndex;
 
   PreRaceController({
     required this.masterRace,
@@ -55,32 +54,35 @@ class PreRaceController {
   }
 
   void _initializeSteps() {
+    _reviewRunnersStep = ReviewRunnersStep(
+      masterRace: masterRace,
+      onNext: () async {
+        final encodedRaceData = await encodeRaceData(masterRace);
+        if (encodedRaceData == '') {
+          Logger.e('Failed to encode race data');
+          return;
+        }
+        devices.raceTimer!.data = encodedRaceData;
+        final encodedBibData = await encodeBibData(masterRace);
+        if (encodedBibData == '') {
+          Logger.e('Failed to encode runners data');
+          return;
+        }
+        devices.bibRecorder!.data = '$encodedRaceData---$encodedBibData';
+        devices.bibRecorderV2?.data = '$encodedRaceData---$encodedBibData';
+        devices.verifier?.data = '$encodedRaceData---$encodedBibData';
+        devices.fixer?.data = '$encodedRaceData---$encodedBibData';
+      },
+    );
     _shareRaceStep = ShareRaceStep(devices: devices);
+    _preRaceFlowCompleteStep = PreRaceFlowCompleteStep();
   }
 
-  /// Encodes the race and its roster for the assistants to receive.
-  Future<void> _prepareShareData() async {
-    final encodedRaceData = await encodeRaceData(masterRace);
-    if (encodedRaceData == '') {
-      Logger.e('Failed to encode race data');
-      return;
-    }
-    devices.raceTimer!.data = encodedRaceData;
-    final encodedBibData = await encodeBibData(masterRace);
-    if (encodedBibData == '') {
-      Logger.e('Failed to encode runners data');
-      return;
-    }
-    devices.bibRecorder!.data = '$encodedRaceData---$encodedBibData';
-  }
-
-  /// Sends the race to the volunteers' phones. The coach has already said,
-  /// in the confirmation before this, that they are at the race with the
-  /// roster checked, so the flow is just the connection page and Done.
   Future<bool> showPreRaceFlow(
       BuildContext context, bool showProgressIndicator) async {
-    // Encoded each time it opens: the roster may have changed since.
-    await _prepareShareData();
+    final int startIndex = _lastStepIndex ?? 0;
+    // Ensure initial proceed state is computed before rendering the sheet
+    await _reviewRunnersStep.seedInitialProceed();
     if (!context.mounted) {
       return false;
     }
@@ -88,61 +90,19 @@ class PreRaceController {
       context: context,
       showProgressIndicator: showProgressIndicator,
       steps: _getSteps(),
-      initialIndex: 0,
-      onDismiss: (_) {},
+      initialIndex: startIndex,
+      onDismiss: (lastIndex) {
+        _lastStepIndex = lastIndex;
+      },
     );
   }
-
-  /// Sends the race again after the send flow is done, for a volunteer who
-  /// missed it, lost it, or needs the roster as changed since. Builds fresh
-  /// connections, since the flow's own may have finished.
-  Future<void> showSendAgainSheet(BuildContext context) async {
-    final again = createDevices();
-    final encodedRaceData = await encodeRaceData(masterRace);
-    final encodedBibData = await encodeBibData(masterRace);
-    if (encodedRaceData == '' || encodedBibData == '') {
-      Logger.e('Failed to encode the race to send again');
-      if (context.mounted) {
-        DialogUtils.showErrorDialog(context,
-            message: 'Could not prepare the race to send. Try again.');
-      }
-      return;
-    }
-    again.raceTimer!.data = encodedRaceData;
-    again.bibRecorder!.data = '$encodedRaceData---$encodedBibData';
-    if (!context.mounted) return;
-
-    await sheet(
-      context: context,
-      title: 'Send Race Again',
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'On the volunteer\'s phone, tap Get Race from Results Manager. Times and '
-            'bibs already recorded for this race stay on their phone.',
-            style: AppTypography.bodyRegular
-                .copyWith(color: AppColors.mediumColor),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          DeviceConnectionWidget(devices: again),
-        ],
-      ),
-    );
-  }
-
-  /// Makes the coach's connections for sending the race; replaced in tests.
-  @visibleForTesting
-  DevicesManager Function() createDevices = () =>
-      DeviceConnectionService.createDevices(
-        DeviceName.coach,
-        DeviceType.advertiserDevice,
-        data: '',
-      );
 
   List<FlowStep> _getSteps() {
-    return [_shareRaceStep];
+    return [
+      _reviewRunnersStep,
+      _shareRaceStep,
+      _preRaceFlowCompleteStep,
+    ];
   }
 
   @visibleForTesting

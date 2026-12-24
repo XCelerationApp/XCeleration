@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/assistant/shared/utils/live_race_screen.dart';
+import '../coach/bib_conflict_resolution/screen/conflict_resolution_screen.dart';
 import '../coach/races_screen/screen/races_screen.dart';
 import '../spectator/races_screen/screen/spectator_races_screen.dart';
 import '../assistant/race_timer/screen/timing_screen.dart';
@@ -7,8 +7,6 @@ import '../assistant/bib_number_recorder/screen/bib_number_screen.dart';
 import '../assistant/bib_number_recorder/controller/bib_number_controller.dart';
 import '../assistant/shared/services/assistant_storage_service.dart';
 import '../assistant/shared/services/demo_race_generator_impl.dart';
-import '../core/repositories/i_database_connection_provider.dart';
-import '../core/services/service_locator.dart';
 import '../core/services/device_connection_factory_impl.dart';
 import '../core/services/post_frame_scheduler.dart';
 import '../core/services/tutorial_manager.dart';
@@ -18,8 +16,6 @@ import '../core/theme/app_border_radius.dart';
 import '../core/theme/app_opacity.dart';
 import '../core/theme/app_animations.dart';
 import '../core/theme/typography.dart';
-import '../core/utils/logger.dart';
-import '../core/components/dialog_utils.dart';
 import '../core/components/page_route_animations.dart';
 import '../core/services/auth_service.dart';
 import '../core/services/i_remote_api_client.dart';
@@ -111,7 +107,7 @@ class _RoleRow extends StatefulWidget {
 class _RoleRowState extends State<_RoleRow> {
   bool _pressed = false;
 
-  void _onTapUp(TapUpDetails _) {
+  void _onTapUp(_) {
     setState(() => _pressed = false);
     widget.data.onPressed();
   }
@@ -231,7 +227,7 @@ class _SubRoleCard extends StatefulWidget {
 class _SubRoleCardState extends State<_SubRoleCard> {
   bool _pressed = false;
 
-  void _onTapUp(TapUpDetails _) {
+  void _onTapUp(_) {
     setState(() => _pressed = false);
     widget.onPressed();
   }
@@ -321,11 +317,7 @@ class _SubRoleCardState extends State<_SubRoleCard> {
 // ─── Assistant screen ─────────────────────────────────────────────────────────
 
 class _AssistantScreen extends StatefulWidget {
-  const _AssistantScreen({this.resume});
-
-  /// A [LiveRaceScreen] to go straight into, for a race that was running
-  /// when the app closed.
-  final String? resume;
+  const _AssistantScreen();
 
   @override
   State<_AssistantScreen> createState() => _AssistantScreenState();
@@ -351,7 +343,7 @@ class _AssistantScreenState extends State<_AssistantScreen>
       ),
       _RoleData(
         label: 'Bib Recorder',
-        description: "Type each runner's bib number as they finish, in order",
+        description: "Enter bib numbers in finishing order. Syncs with the coach's device.",
         onPressed: _onRecorder,
       ),
     ];
@@ -359,13 +351,6 @@ class _AssistantScreenState extends State<_AssistantScreen>
         _buildStaggeredAnimations(_roles.length, this);
     _entranceController = controller;
     _rowAnimations = animations;
-    final resume = widget.resume;
-    if (resume != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        resume == LiveRaceScreen.timer ? _onTimer() : _onRecorder();
-      });
-    }
   }
 
   @override
@@ -427,6 +412,26 @@ class _AssistantScreenState extends State<_AssistantScreen>
                   _buildHeader(context),
                   Expanded(child: _buildRoleList()),
                 ],
+              ),
+              SizedBox(height: 40),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(context).push(
+                    InitialPageRouteAnimation(
+                      child: const ConflictResolutionScreen(),
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Colors.white54),
+                    padding: const EdgeInsets.all(14),
+                    minimumSize: const Size(300, 50),
+                  ),
+                  child: const Text(
+                    '[DEV] Conflict Resolution Prototype',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ),
               ),
             ],
           ),
@@ -540,7 +545,7 @@ class _RoleScreenState extends State<RoleScreen>
     super.initState();
     _roles = [
       _RoleData(
-        label: 'Results Manager',
+        label: 'Coach',
         description: 'Create races, manage your team, and review results',
         onPressed: _onCoach,
       ),
@@ -551,7 +556,7 @@ class _RoleScreenState extends State<RoleScreen>
       ),
       _RoleData(
         label: 'Spectator',
-        description: 'See race results shared with you',
+        description: 'Follow live results and track your athletes',
         onPressed: _onSpectator,
       ),
     ];
@@ -559,7 +564,6 @@ class _RoleScreenState extends State<RoleScreen>
         _buildStaggeredAnimations(_roles.length, this);
     _entranceController = controller;
     _rowAnimations = animations;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _resumeLiveRace());
   }
 
   @override
@@ -571,7 +575,7 @@ class _RoleScreenState extends State<RoleScreen>
     super.dispose();
   }
 
-  Future<void> _onCoach() async {
+  void _onCoach() {
     final auth = widget.authService ?? AuthService.instance;
     final remoteApi = widget.remoteApiClient ?? RemoteApiClient();
     if (!auth.isSignedIn) {
@@ -588,40 +592,14 @@ class _RoleScreenState extends State<RoleScreen>
       );
       return;
     }
-    // Already signed in from a previous run, so this is where their database
-    // gets opened.
-    try {
-      await ServiceLocator.get<IDatabaseConnectionProvider>()
-          .openForUser(auth.currentUserId!);
-    } catch (e) {
-      Logger.e('Could not open the coach database: $e');
-      if (!mounted) return;
-      DialogUtils.showErrorDialog(context,
-          message: 'Could not open your races. Please restart the app and '
-              'try again.');
-      return;
-    }
-    if (!mounted) return;
     Navigator.of(context).push(
       InitialPageRouteAnimation(child: const RacesScreen()),
     );
   }
 
-  void _onAssistant({String? resume}) => Navigator.of(context).push(
-        InitialPageRouteAnimation(child: _AssistantScreen(resume: resume)),
+  void _onAssistant() => Navigator.of(context).push(
+        InitialPageRouteAnimation(child: const _AssistantScreen()),
       );
-
-  /// Checked once per launch: the app was closed with a race running, so it
-  /// goes straight back to the Timer or Bib Recorder.
-  static bool _checkedForLiveRace = false;
-
-  Future<void> _resumeLiveRace() async {
-    if (_checkedForLiveRace) return;
-    _checkedForLiveRace = true;
-    final screen = await LiveRaceScreen.read();
-    if (screen == null || !mounted) return;
-    _onAssistant(resume: screen);
-  }
 
   void _onSpectator() => Navigator.of(context).push(
         InitialPageRouteAnimation(child: const SpectatorRacesScreen()),
@@ -649,6 +627,32 @@ class _RoleScreenState extends State<RoleScreen>
                   _buildHeader(),
                   Expanded(child: _buildRoleList()),
                 ],
+              ),
+              Positioned(
+                bottom: AppSpacing.sm,
+                left: AppSpacing.lg,
+                right: AppSpacing.lg,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).push(
+                        InitialPageRouteAnimation(
+                          child: const ConflictResolutionScreen(),
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Colors.white54),
+                        padding: const EdgeInsets.all(14),
+                        minimumSize: const Size(300, 50),
+                      ),
+                      child: const Text(
+                        '[DEV] Conflict Resolution Prototype',
+                        style: TextStyle(color: Colors.white70, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

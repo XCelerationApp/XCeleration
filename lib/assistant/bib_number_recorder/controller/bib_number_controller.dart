@@ -9,21 +9,17 @@ import '../../../core/utils/logger.dart';
 import '../../../core/utils/sheet_utils.dart';
 import '../../../core/components/device_connection_widget.dart';
 import '../../../core/services/i_device_connection_factory.dart';
+import '../../../core/utils/decode_utils.dart';
 import 'package:xceleration/shared/models/timing_records/bib_datum.dart';
 import '../model/bib_datum_record.dart';
 import '../../shared/models/race_record.dart';
 import '../../shared/services/i_demo_race_generator.dart';
-import '../../shared/utils/race_to_reopen.dart';
 import '../../shared/models/bib_record.dart' as db_models;
 import '../../shared/models/runner.dart' as db_models;
+import 'package:xceleration/core/app_error.dart';
 import 'package:xceleration/core/result.dart';
 import '../../shared/widgets/other_races_sheet.dart';
-import '../../shared/services/race_copy.dart';
-import '../../shared/services/assistant_export_service.dart';
 import '../widgets/runners_loaded_sheet.dart';
-import '../../shared/services/received_race_resolver.dart';
-import '../services/race_from_coach.dart';
-import '../../shared/widgets/race_already_here_dialog.dart';
 import 'bib_number_data_controller.dart';
 
 sealed class ShareDataResult {}
@@ -65,9 +61,6 @@ class BibNumberController extends BibNumberDataController {
 
   // Debounce timer for validations
   Timer? _debounceTimer;
-
-  /// The row whose check [_debounceTimer] is waiting to run, if any.
-  int? _pendingCheckIndex;
 
   // Flag to notify screen that runners were just loaded (screen shows the sheet)
   bool _runnersJustLoaded = false;
@@ -131,30 +124,14 @@ class BibNumberController extends BibNumberDataController {
         .startTutorial(['race_header_tutorial', 'role_bar_tutorial']);
   }
 
-  /// True until the race to reopen has loaded. Without it the screen said
-  /// "No race yet" for a few seconds before the race appeared.
-  bool get loadingRace => _loadingRace;
-  bool _loadingRace = true;
-
   Future<void> _loadLastRace() async {
-    try {
-      // Ensure demo race exists if no races are present
-      await _demoRaceGenerator.ensureDemoRaceExists(
-          DeviceName.bibRecorder.toString());
+    // Ensure demo race exists if no races are present
+    await _demoRaceGenerator.ensureDemoRaceExists(
+        DeviceName.bibRecorder.toString());
 
-      final result = await storage.getRaces(DeviceName.bibRecorder.toString());
-      if (result case Success(:final value)) {
-        // A race the coach on this phone just handed over opens first.
-        final handed = RaceHandedOver.bibRecorderRaceId;
-        RaceHandedOver.bibRecorderRaceId = null;
-        final race = value.where((r) => r.raceId == handed).firstOrNull ??
-            raceToReopen(value);
-        if (race != null) await _loadRace(race);
-      }
-    } finally {
-      _loadingRace = false;
-      // The screen may have closed while the race loaded.
-      if (!_disposed) notifyListeners();
+    final result = await storage.getRaces(DeviceName.bibRecorder.toString());
+    if (result case Success(:final value) when value.isNotEmpty) {
+      await _loadRace(value.last);
     }
   }
 
@@ -233,7 +210,6 @@ class BibNumberController extends BibNumberDataController {
         final index = addBibRecordSilent(bibRecord);
         _validateBibNumberSilent(index, dbRecord.bibNumber);
       }
-      refreshDuplicateFlags();
     } catch (e) {
       Logger.e('Failed to load bib records from database: $e');
     }
@@ -344,42 +320,63 @@ class BibNumberController extends BibNumberDataController {
     await _loadRace(race);
   }
 
-  Future<Result<void>>? _receiving;
-  String? _receivingData;
-
   /// Parses [data], saves the race and any runners to storage, then loads
   /// the race into the controller. Returns [Failure] with a user-readable
   /// message if parsing or saving fails.
-  ///
-  /// A race already on the phone with bibs recorded, or one sharing its
-  /// number under another name, is settled by [ask]: see
-  /// [resolveReceivedRace]. The same race arriving twice at once (wireless
-  /// and QR code) is handled once, so the volunteer is asked once.
-  Future<Result<void>> processLoadedRaceData(String data,
-      {AskAboutRace? ask}) {
-    if (_receiving != null && _receivingData == data) return _receiving!;
-    _receivingData = data;
-    return _receiving = _processLoadedRaceData(data, ask).whenComplete(() {
-      _receiving = null;
-      _receivingData = null;
-    });
-  }
+  Future<Result<void>> processLoadedRaceData(String data) async {
+    late RaceRecord raceRecord;
+    List<BibDatum> loadedRunners = [];
 
-  Future<Result<void>> _processLoadedRaceData(
-      String data, AskAboutRace? ask) async {
-    final StoredRaceFromCoach stored;
-    switch (await storeRaceFromCoach(storage, data, ask: ask)) {
-      case Failure(:final error):
-        return Failure(error);
-      case Success(:final value):
-        stored = value;
+    try {
+      // Coach sends: raceData---runnerData (runners section is optional)
+      final parts = data.split('---');
+      if (parts.length == 2) {
+        raceRecord = RaceRecord.fromEncodedString(parts[0],
+            type: DeviceName.bibRecorder.toString());
+
+        final runnersResult =
+            await BibDecodeUtils.decodeEncodedRunners(parts[1]);
+        switch (runnersResult) {
+          case Success(:final value):
+            loadedRunners = value;
+          case Failure(:final error):
+            Logger.e(
+                '[BibNumberController.processLoadedRaceData] ${error.originalException}');
+            return Failure(error);
+        }
+      } else {
+        raceRecord = RaceRecord.fromEncodedString(data,
+            type: DeviceName.bibRecorder.toString());
+      }
+    } catch (e) {
+      Logger.e('Error parsing race data: $e');
+      return Failure(AppError(userMessage: 'Failed to parse race data: $e'));
     }
-    if (stored.runners.isEmpty) {
-      await loadOtherRace(stored.race);
-    } else {
-      clearBibRecords();
-      await _loadRaceWithRunners(stored.race, stored.runners);
+
+    final saveResult = await storage.saveNewRace(raceRecord);
+    if (saveResult case Failure(:final error)) {
+      Logger.e(
+          '[BibNumberController.processLoadedRaceData] ${error.originalException}');
+      return Failure(error);
     }
+
+    if (loadedRunners.isNotEmpty) {
+      final dbRunners = loadedRunners
+          .map((runner) => db_models.Runner(
+                raceId: raceRecord.raceId,
+                bibNumber: runner.bib,
+                name: runner.name,
+                teamAbbreviation: runner.teamAbbreviation,
+                grade: runner.grade,
+                teamColor: runner.teamColor,
+                createdAt: DateTime.now(),
+              ))
+          .toList();
+      await storage.saveRunners(raceRecord.raceId, dbRunners);
+    }
+
+    clearBibRecords();
+    await _loadRaceWithRunners(raceRecord, loadedRunners);
     return const Success(null);
   }
 
@@ -390,53 +387,26 @@ class BibNumberController extends BibNumberDataController {
     );
     sheet(
       context: context,
-      title: 'Get Race from Results Manager',
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(bottom: 16),
-            child: Text(
-              'On the Results Manager\'s phone, open the race and tap Send to '
-              'Volunteers.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 15, color: Color(0xFF606060)),
-            ),
-          ),
-          DeviceConnectionWidget(
+      title: 'Load Race',
+      body: DeviceConnectionWidget(
         devices: devices,
         callback: () async {
           final data = devices.coach?.data;
           if (data == null) {
             DialogUtils.showErrorDialog(context,
                 message: 'Race data not received');
-            return false;
+            return;
           }
-          final result = await processLoadedRaceData(
-            data,
-            ask: (here) async => context.mounted
-                ? askAboutRace(context, here, what: 'bibs')
-                : ReceivedRaceChoice.update,
-          );
-          if (result case Failure(:final error)) {
-            if (context.mounted) {
-              DialogUtils.showErrorDialog(context, message: error.userMessage);
-            }
-            return false;
+          final result = await processLoadedRaceData(data);
+          if (result case Failure(:final error) when context.mounted) {
+            DialogUtils.showErrorDialog(context, message: error.userMessage);
           }
-          return true;
         },
-      ),
-        ],
       ),
     );
   }
 
-  /// Deletes the current race, then opens the one the phone would open on
-  /// starting: another race still on it, or the practice race, made again if
-  /// none is left. It used to leave no race open, with only Get Race from
-  /// Coach on the screen.
+  /// Deletes the current race
   Future<void> deleteCurrentRace() async {
     if (currentRace == null) return;
 
@@ -449,10 +419,7 @@ class BibNumberController extends BibNumberDataController {
     }
     setCurrentRace(null);
     clearBibRecords();
-    // Loading, not "No race yet", while the next race opens.
-    _loadingRace = true;
     notifyListeners();
-    await _loadLastRace();
   }
 
   void showShareBibNumbersSheet(BuildContext context, String encodedData) {
@@ -477,20 +444,6 @@ class BibNumberController extends BibNumberDataController {
     );
   }
 
-  Future<void> downloadRace(BuildContext context) async {
-    if (currentRace == null) return;
-    final race = currentRace!;
-    final records = List<BibDatumRecord>.from(bibRecords);
-    await saveRaceCopy(
-      context,
-      race: race,
-      what: 'Bib Numbers',
-      table: AssistantExportService.bibTable(records),
-      exportFile: (format) =>
-          AssistantExportService.exportBibData(race, records, format),
-    );
-  }
-
   /// Gets a runner by bib number from the local runners list.
   /// O(1) via the pre-built map; falls back to linear scan for runners added
   /// directly to [runners] outside the normal population path.
@@ -499,9 +452,9 @@ class BibNumberController extends BibNumberDataController {
 
   // Bib number validation and handling
 
-  /// Builds a validated [BibDatumRecord] for [bibNumber].
+  /// Builds a validated [BibDatumRecord] for [index] and [bibNumber].
   /// Pure computation — no side effects, no notifications.
-  BibDatumRecord _buildValidatedRecord(String bibNumber) {
+  BibDatumRecord _buildValidatedRecord(int index, String bibNumber) {
     if (bibNumber.isEmpty) {
       return BibDatumRecord(
         bib: bibNumber,
@@ -531,17 +484,26 @@ class BibNumberController extends BibNumberDataController {
     final matchedRunner = getRunnerByBib(bibNumber);
 
     if (matchedRunner != null) {
-      // Duplicates are flagged across the whole list afterwards, by
-      // [refreshDuplicateFlags].
+      bool isDuplicate = false;
+      int count = 0;
+      for (var i = 0; i < bibRecords.length; i++) {
+        if (bibRecords[i].bib == bibNumber) {
+          count++;
+          if (count > 1 && i == index) {
+            isDuplicate = true;
+            break;
+          }
+        }
+      }
       return BibDatumRecord(
         bib: bibNumber,
         name: matchedRunner.name,
         teamAbbreviation: matchedRunner.teamAbbreviation,
         grade: matchedRunner.grade,
         teamColor: matchedRunner.teamColor,
-        flags: const BibDatumRecordFlags(
+        flags: BibDatumRecordFlags(
           notInDatabase: false,
-          duplicateBibNumber: false,
+          duplicateBibNumber: isDuplicate,
         ),
       );
     } else {
@@ -560,74 +522,14 @@ class BibNumberController extends BibNumberDataController {
 
   Future<void> validateBibNumber(int index, String bibNumber) async {
     if (index < 0 || index >= bibRecords.length) return;
-    updateBibRecordSilent(index, _buildValidatedRecord(bibNumber));
-    refreshDuplicateFlags();
-    notifyListeners();
+    updateBibRecord(index, _buildValidatedRecord(index, bibNumber));
   }
 
   /// Validates a bib number and updates the record without calling
   /// [notifyListeners]. For bulk-load operations only.
   void _validateBibNumberSilent(int index, String bibNumber) {
     if (index < 0 || index >= bibRecords.length) return;
-    updateBibRecordSilent(index, _buildValidatedRecord(bibNumber));
-  }
-
-  /// Whether Add does anything right now: while the race runs, or before it
-  /// has been started at all, when Add starts it.
-  bool get canAddBibOrStart =>
-      currentRace != null &&
-      (raceStopped ? bibRecords.isEmpty : canAddBib);
-
-  /// Adds a bib, starting the race first if it has not been started. A
-  /// volunteer who taps Add as the first runner comes in should not have to
-  /// find Start first.
-  Future<void> addBibStartingRace() async {
-    if (!canAddBibOrStart) return;
-    if (raceStopped) raceStopped = false;
-    await addBib();
-  }
-
-  /// Adds a bib heard by voice as the next runner. The keypad stays down,
-  /// the bib is checked at once rather than after a typing pause, and the
-  /// list is saved, since no row gains and loses focus to save it.
-  Future<void> addHeardBib(String bib) async {
-    if (currentRace == null || raceStopped || bib.isEmpty) return;
-    final last = bibRecords.length - 1;
-    final int index;
-    if (last >= 0 && bibRecords[last].bib.isEmpty) {
-      // An empty row left from the keypad takes the bib.
-      index = last;
-    } else {
-      index = await addBibRecord(BibDatumRecord.blank());
-    }
-    // In the list before it is checked, so a second copy is seen as one.
-    updateBibRecord(index, bibRecords[index].copyWith(bib: bib));
-    _scheduler.schedulePostFrame(_scrollToLastItemIfNeeded);
-    // A second runner with the same bib flags both.
-    await validateBibNumber(index, bib);
-    await saveBibOrder();
-  }
-
-  /// Adds an empty row above [index] and puts the keypad on it, for a runner
-  /// who was missed: everyone from [index] moves down a place. Only while
-  /// recording, as bibs cannot be typed once the race is stopped.
-  Future<void> insertBibAbove(int index) async {
-    if (currentRace == null || raceStopped) return;
-    if (index < 0 || index >= bibRecords.length) return;
-    await insertBibRecord(index, BibDatumRecord.blank());
-    _scheduler.schedulePostFrame(() {
-      if (index < focusNodes.length) focusNodes[index].requestFocus();
-    });
-  }
-
-  /// Saves the bib list as it stands, including a bib still being typed.
-  Future<void> saveNow() => saveBibOrder();
-
-  /// Takes back the last bib, for a voice entry heard wrong.
-  Future<void> removeLastBib() async {
-    if (bibRecords.isEmpty) return;
-    // Removing it clears the duplicate flag on the bib it duplicated.
-    await removeBibRecord(bibRecords.length - 1);
+    updateBibRecordSilent(index, _buildValidatedRecord(index, bibNumber));
   }
 
   Future<void> addBib() async {
@@ -644,19 +546,8 @@ class BibNumberController extends BibNumberDataController {
     String bibNumber, {
     int? index,
   }) async {
-    // A check still waiting on another row runs now rather than being
-    // dropped: moving on to the next bib within half a second used to leave
-    // an unknown bib unflagged.
-    final pending = _pendingCheckIndex;
-    if (_debounceTimer?.isActive == true &&
-        pending != null &&
-        pending != index &&
-        pending < bibRecords.length) {
-      _debounceTimer!.cancel();
-      await validateBibNumber(pending, bibRecords[pending].bib);
-    }
+    // Cancel any pending debounce timer
     _debounceTimer?.cancel();
-    _pendingCheckIndex = null;
 
     if (index != null) {
       // Update existing record (immediately update the text but debounce validation)
@@ -668,9 +559,7 @@ class BibNumberController extends BibNumberDataController {
         updateBibRecord(index, updatedRecord);
 
         // Debounce the validation to prevent rapid UI updates while typing
-        _pendingCheckIndex = index;
         _debounceTimer = Timer(const Duration(milliseconds: 500), () async {
-          _pendingCheckIndex = null;
           await validateBibNumber(index, bibNumber);
         });
       }
@@ -690,11 +579,21 @@ class BibNumberController extends BibNumberDataController {
       // Only scroll if necessary - check if we need to scroll to make new item visible
       _scheduler.schedulePostFrame(_scrollToLastItemIfNeeded);
 
-      // Validating the new record also flags any earlier entry of its bib.
+      // Validate the new record, then re-validate only existing records whose
+      // bib matches the new value so their duplicate flag stays accurate.
+      // Re-validating all records is O(N) and unnecessary — only records
+      // sharing the same bib can gain or lose the duplicateBibNumber flag.
       _debounceTimer = Timer(const Duration(milliseconds: 500), () async {
         final newIndex = bibRecords.length - 1;
         if (newIndex >= 0) {
           await validateBibNumber(newIndex, bibNumber);
+        }
+        if (bibNumber.isNotEmpty) {
+          for (var i = 0; i < newIndex; i++) {
+            if (bibRecords[i].bib == bibNumber) {
+              await validateBibNumber(i, bibRecords[i].bib);
+            }
+          }
         }
       });
 
@@ -709,26 +608,26 @@ class BibNumberController extends BibNumberDataController {
     }
   }
 
-  /// Brings the newest bib into view. It used to wait until the list was
-  /// half a screen from the end, so a bib added by voice sat just below the
-  /// fold where the volunteer could not see it.
+  /// Only scrolls when the last item isn't already visible
   void _scrollToLastItemIfNeeded() {
+    // Only attempt to scroll if we have a non-empty list and a valid scroll controller
     if (bibRecords.isEmpty || !scrollController.hasClients) return;
+
+    // Check if we're already near the bottom
     final position = scrollController.position;
-    if (position.maxScrollExtent - position.pixels < 1) return;
-    scrollController
-        .animateTo(
-          position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.fastOutSlowIn,
-        )
-        .then((_) {
-          // The row can grow as it is checked (a name appears), past the end
-          // the animation aimed for.
-          if (!scrollController.hasClients) return;
-          final p = scrollController.position;
-          if (p.maxScrollExtent - p.pixels >= 1) p.jumpTo(p.maxScrollExtent);
-        });
+    final viewportDimension = position.viewportDimension;
+    final maxScrollExtent = position.maxScrollExtent;
+    final currentOffset = position.pixels;
+
+    // If we're not already seeing the bottom part of the list, scroll to make new item visible
+    if (maxScrollExtent > 0 &&
+        (maxScrollExtent - currentOffset) > (viewportDimension / 2)) {
+      scrollController.animateTo(
+        maxScrollExtent,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.fastOutSlowIn,
+      );
+    }
   }
 
   /// Validates bib records and encodes share data, returning a typed result.
@@ -760,11 +659,8 @@ class BibNumberController extends BibNumberDataController {
     return ShareDataReady(encodedData: encodedData);
   }
 
-  bool _disposed = false;
-
   @override
   void dispose() {
-    _disposed = true;
     // Cancel timer first before any other cleanup
     _debounceTimer?.cancel();
 

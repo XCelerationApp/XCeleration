@@ -5,84 +5,10 @@ import 'package:xceleration/core/components/dialog_utils.dart';
 import 'package:xceleration/core/utils/logger.dart';
 import 'google_drive_service.dart';
 import 'file_utils.dart';
-import 'recent_local_spreadsheet_service.dart';
-
-/// Runner rows read from a spreadsheet, and the rows that were left out.
-class SpreadsheetRows {
-  /// Valid rows, each with keys name, grade, bib, and optionally gender and
-  /// team (the team's name as the spreadsheet gives it).
-  final List<Map<String, dynamic>> runners;
-
-  /// One description per row that was left out, e.g.
-  /// 'Row 4 (Jane Doe): grade "K" is not 9–12'.
-  final List<String> skipped;
-
-  const SpreadsheetRows(this.runners, [this.skipped = const []]);
-
-  static const empty = SpreadsheetRows([]);
-}
-
-/// Rows a spreadsheet lost before it became a file, such as those left out
-/// when several Google Sheet tabs were combined. Reported with the next
-/// import's own skipped rows, then forgotten.
-List<String> _skippedBeforeFile = const [];
-
-/// Records rows left out while preparing the file about to be imported.
-void noteRowsSkippedBeforeFile(List<String> rows) => _skippedBeforeFile = rows;
-
-SpreadsheetRows _withSkippedBeforeFile(SpreadsheetRows rows) {
-  final earlier = _skippedBeforeFile;
-  _skippedBeforeFile = const [];
-  if (earlier.isEmpty) return rows;
-  return SpreadsheetRows(rows.runners, [...earlier, ...rows.skipped]);
-}
-
-/// Processes an already-downloaded [file] through the spreadsheet pipeline
-/// (parse → validate → extract runner rows). Used for the "Recent Spreadsheets"
-/// flow where the file has already been downloaded before this call.
-Future<SpreadsheetRows> processSpreadsheetFromFile(
-    BuildContext context, File file) async {
-  final navigatorContext = Navigator.of(context, rootNavigator: true).context;
-  try {
-    BuildContext ctx = context.mounted ? context : navigatorContext;
-    SpreadsheetRows? result;
-    if (ctx.mounted) {
-      result = await DialogUtils.executeWithLoadingDialog<SpreadsheetRows>(ctx, operation: () async {
-        final parsedData = await FileUtils.parseSpreadsheetFile(file);
-        if (parsedData == null || parsedData.isEmpty) {
-          if (ctx.mounted) {
-            DialogUtils.showErrorDialog(ctx,
-                message:
-                    'Invalid Spreadsheet: The selected file does not contain valid spreadsheet data.');
-          }
-          return SpreadsheetRows.empty;
-        }
-        return processSpreadsheetData(parsedData);
-      }, loadingMessage: 'Processing spreadsheet...');
-    } else {
-      final parsedData = await FileUtils.parseSpreadsheetFile(file);
-      if (parsedData == null || parsedData.isEmpty) {
-        return SpreadsheetRows.empty;
-      }
-      result = processSpreadsheetData(parsedData);
-    }
-    return _withSkippedBeforeFile(result ?? SpreadsheetRows.empty);
-  } catch (e) {
-    Logger.e('Error processing spreadsheet file: $e');
-    final ctx =
-        context.mounted ? context : navigatorContext;
-    if (ctx.mounted) {
-      DialogUtils.showErrorDialog(ctx,
-          message:
-              'File Selection Error: An error occurred while processing the file: ${e.toString()}');
-    }
-    return SpreadsheetRows.empty;
-  }
-}
 
 /// Process a spreadsheet for runner data, either from local storage or Google Drive
 /// Uses the modern GoogleDriveService with drive.file scope for Google Drive operations
-Future<SpreadsheetRows> processSpreadsheet(BuildContext context,
+Future<List<Map<String, dynamic>>> processSpreadsheet(BuildContext context,
     {bool useGoogleDrive = false}) async {
   File? selectedFile;
   final navigatorContext = Navigator.of(context, rootNavigator: true).context;
@@ -95,26 +21,21 @@ Future<SpreadsheetRows> processSpreadsheet(BuildContext context,
     } else {
       // Use local file picker with loading dialog
       selectedFile = await FileUtils.pickLocalSpreadsheetFile();
-      if (selectedFile != null) {
-        // Record in recents after a successful local pick.
-        final name = selectedFile.uri.pathSegments.last;
-        await RecentLocalSpreadsheetService.instance
-            .record(name, selectedFile.path);
-      }
     }
 
     // Check if user cancelled or error occurred
     if (selectedFile == null) {
       Logger.d('No file selected');
-      return SpreadsheetRows.empty;
+      return [];
     }
 
     Logger.d('File selected: ${selectedFile.path}');
-    SpreadsheetRows? result;
+    List<Map<String, dynamic>>? result;
     if (!context.mounted) context = navigatorContext;
     // Process the spreadsheet with loading dialog if context is mounted
     if (context.mounted) {
-      result = await DialogUtils.executeWithLoadingDialog<SpreadsheetRows>(context, operation: () async {
+      result = await DialogUtils.executeWithLoadingDialog<
+          List<Map<String, dynamic>>>(context, operation: () async {
         final parsedData = await FileUtils.parseSpreadsheetFile(selectedFile!);
 
         // Check if we got valid data
@@ -126,10 +47,10 @@ Future<SpreadsheetRows> processSpreadsheet(BuildContext context,
                 message:
                     'Invalid Spreadsheet: The selected file does not contain valid spreadsheet data.');
           }
-          return SpreadsheetRows.empty;
+          return [];
         }
 
-        return processSpreadsheetData(parsedData);
+        return _processSpreadsheetData(parsedData);
       }, loadingMessage: 'Processing spreadsheet...');
     } else {
       // If context is not mounted, process without loading dialog
@@ -141,19 +62,20 @@ Future<SpreadsheetRows> processSpreadsheet(BuildContext context,
       if (parsedData == null || parsedData.isEmpty) {
         Logger.d(
             'Invalid Spreadsheet: The selected file does not contain valid spreadsheet data.');
-        return SpreadsheetRows.empty;
+        return [];
       }
 
-      result = processSpreadsheetData(parsedData);
+      result = _processSpreadsheetData(parsedData);
       Logger.d('Result: $result');
     }
 
     if (result == null) {
       Logger.d('No data returned from spreadsheet processing');
-      return SpreadsheetRows.empty;
+      return [];
     }
 
-    return _withSkippedBeforeFile(result);
+    // Return the result or empty list if null
+    return result;
   } catch (e) {
     Logger.e('Error processing spreadsheet: $e');
     if (!context.mounted) context = navigatorContext;
@@ -162,20 +84,17 @@ Future<SpreadsheetRows> processSpreadsheet(BuildContext context,
           message:
               'File Selection Error: An error occurred while selecting or processing the file: ${e.toString()}');
     }
-    return SpreadsheetRows.empty;
+    return [];
   }
 }
 
-/// Process the spreadsheet data to get the runner data. Rows that can't be
-/// imported are listed in [SpreadsheetRows.skipped] rather than dropped
-/// silently.
-SpreadsheetRows processSpreadsheetData(List<List<dynamic>> data) {
+/// Process the spreadsheet data to get the runner data
+List<Map<String, dynamic>> _processSpreadsheetData(List<List<dynamic>> data) {
   final List<Map<String, dynamic>> runnerData = [];
-  final List<String> skipped = [];
 
-  // Cells as the sheet shows them. The CSV reader already takes off the
-  // quotes that wrap a cell; any left are part of the name, like "JJ".
-  String cellToString(dynamic cell) => (cell?.toString() ?? '').trim();
+  String cellToString(dynamic cell) {
+    return (cell?.toString() ?? '').replaceAll('"', '').trim();
+  }
 
   // Only used for heuristic fallback and quick checks
   List<String> sanitizeRow(List<dynamic> row) {
@@ -192,19 +111,16 @@ SpreadsheetRows processSpreadsheetData(List<List<dynamic>> data) {
   int idxFullName = -1; // e.g., "First Last" or "Name"
   int idxYear = -1;
   int idxGender = -1;
-  int idxTeam = -1;
 
   bool hasHeader = false;
   if (data.isNotEmpty) {
     final header = data.first.map(cellToString).toList();
     final lower = header.map((h) => h.toLowerCase()).toList();
 
-    // "Athlete #", "Runner #" and the like.
-    idxBib = lower.indexWhere((h) => h.length > 1 && h.endsWith('#'));
+    idxBib = lower.indexWhere((h) => h.contains('athlete') && h.contains('#'));
     if (idxBib == -1) {
-      // "Bib", "Bib #", "Bib No.", "Bib Number", "#".
-      idxBib = lower.indexWhere((h) =>
-          h == '#' || h == 'bib' || h.startsWith('bib ') || h == 'bib#');
+      idxBib =
+          lower.indexWhere((h) => h == '#' || h == 'bib' || h == 'bib number');
     }
     idxFirst = lower.indexWhere((h) => h == 'first' || h == 'first name');
     idxLast = lower.indexWhere((h) => h == 'last' || h == 'last name');
@@ -215,22 +131,11 @@ SpreadsheetRows processSpreadsheetData(List<List<dynamic>> data) {
       idxFullName = lower.indexWhere((h) =>
           h.contains('full name') ||
           h.contains('athlete name') ||
-          h.contains('runner name') ||
-          h == 'athlete' ||
-          h == 'runner');
+          h.contains('runner name'));
     }
-    idxYear = lower.indexWhere((h) =>
-        h == 'year' || h == 'yr' || h == 'class' || h.contains('grade'));
+    idxYear = lower.indexWhere((h) => h == 'year' || h.contains('grade'));
     idxGender =
         lower.indexWhere((h) => h == 'm/f' || h == 'gender' || h == 'sex');
-    // Which team a runner is on, so a sheet of several teams can be imported
-    // in one go.
-    idxTeam = lower.indexWhere((h) =>
-        h == 'team' ||
-        h == 'team name' ||
-        h == 'school' ||
-        h == 'school name' ||
-        h == 'club');
 
     // Heuristic: if there are multiple 'first' columns, try to infer which is full name
     // by sampling the first few data rows and counting presence of spaces.
@@ -311,14 +216,16 @@ SpreadsheetRows processSpreadsheetData(List<List<dynamic>> data) {
     return 0;
   }
 
-  /// The bib as printed. Leading zeros stay: a runner typed in by hand
-  /// keeps "007", and the Bib Recorder's "007" has to match an imported
-  /// runner the same way. A number cell's "12.0" is read as "12".
   String normalizeBib(String raw) {
-    var b = raw.trim().replaceAll(RegExp(r'[^0-9\.]'), '');
-    final wholeNumber = RegExp(r'^(\d+)\.0*$').firstMatch(b);
-    if (wholeNumber != null) b = wholeNumber.group(1)!;
-    return RegExp(r'^\d+$').hasMatch(b) ? b : '';
+    var b = raw.trim();
+    if (b.isEmpty) return '';
+    b = b.replaceAll(RegExp(r'[^0-9\.]'), '');
+    if (b.contains('.') && double.tryParse(b) != null) {
+      b = double.parse(b).toInt().toString();
+    }
+    // Convert to int and back to strip leading zeros
+    final asInt = int.tryParse(b);
+    return asInt?.toString() ?? '';
   }
 
   for (int i = startIdx; i < data.length; i++) {
@@ -332,7 +239,6 @@ SpreadsheetRows processSpreadsheetData(List<List<dynamic>> data) {
     int grade = 0;
     String bibNumber = '';
     String? gender; // 'M' or 'F'
-    String? team;
 
     if (hasHeader) {
       final fullName = (idxFullName >= 0 && idxFullName < rowRaw.length)
@@ -364,17 +270,8 @@ SpreadsheetRows processSpreadsheetData(List<List<dynamic>> data) {
           name = fullName.trim();
         }
       }
-      // A roster with bibs handed out ahead leaves rows with a bib and no
-      // runner yet. Those are empty, not mistakes, so they are passed over
-      // without a word; a league sheet listed over a hundred of them.
-      if (name.isEmpty && yearStr.isEmpty) continue;
       grade = parseYearToGrade(yearStr);
       bibNumber = normalizeBib(bibStr);
-
-      final teamStr = (idxTeam >= 0 && idxTeam < rowRaw.length)
-          ? cellToString(rowRaw[idxTeam])
-          : '';
-      if (teamStr.isNotEmpty) team = teamStr;
 
       if (genderStr.isNotEmpty) {
         final g = genderStr.toUpperCase();
@@ -386,7 +283,6 @@ SpreadsheetRows processSpreadsheetData(List<List<dynamic>> data) {
       final row = sanitizeRow(rowRaw);
       if (row.length < 3) {
         Logger.d('Incomplete row (after sanitize): $row');
-        skipped.add('Row ${i + 1}: needs a name, grade and bib number');
         continue;
       }
       name = row[0];
@@ -395,28 +291,18 @@ SpreadsheetRows processSpreadsheetData(List<List<dynamic>> data) {
     }
 
     final bibInt = int.tryParse(bibNumber) ?? -1;
-    final String? problem = name.isEmpty
-        ? 'no name'
-        : !(grade >= 9 && grade <= 12)
-            ? 'grade is not 9–12'
-            : bibInt < 0
-                ? 'bib is not a number'
-                : null;
-    if (problem == null) {
+    if (name.isNotEmpty && grade >= 9 && grade <= 12 && bibInt >= 0) {
       runnerData.add({
         'name': name,
         'grade': grade,
         'bib': bibNumber,
-        'gender': ?gender,
-        'team': ?team,
+        if (gender != null) 'gender': gender,
       });
     } else {
       Logger.d(
           'Invalid data in row: i=$i name="$name" grade=$grade bib="$bibNumber"');
-      skipped.add(
-          'Row ${i + 1}${name.isNotEmpty ? ' ($name)' : ''}: $problem');
     }
   }
 
-  return SpreadsheetRows(runnerData, skipped);
+  return runnerData;
 }

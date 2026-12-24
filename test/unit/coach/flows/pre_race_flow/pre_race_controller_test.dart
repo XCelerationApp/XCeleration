@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
 import 'package:xceleration/coach/flows/pre_race_flow/controller/pre_race_controller.dart';
+import 'package:xceleration/coach/flows/pre_race_flow/steps/flow_complete/pre_race_flow_complete_step.dart';
+import 'package:xceleration/coach/flows/pre_race_flow/steps/review_runners/review_runners_step.dart';
 import 'package:xceleration/coach/flows/pre_race_flow/steps/share_race/share_race_step.dart';
 import 'package:xceleration/coach/flows/model/flow_model.dart';
 import 'package:xceleration/core/services/device_connection_service.dart';
@@ -65,26 +67,26 @@ void main() {
   group('PreRaceController', () {
     // -----------------------------------------------------------------------
     group('_initializeSteps', () {
-      test('is just the send page: the coach confirmed they were ready',
-          () {
+      test('builds three steps in the correct order', () {
         final controller =
             _buildController(mockMasterRace, devices: devices);
 
         final steps = controller.buildSteps();
 
-        expect(steps.single, isA<ShareRaceStep>());
+        expect(steps.length, 3);
+        expect(steps[0], isA<ReviewRunnersStep>());
+        expect(steps[1], isA<ShareRaceStep>());
+        expect(steps[2], isA<PreRaceFlowCompleteStep>());
       });
     });
 
     // -----------------------------------------------------------------------
     group('showPreRaceFlow', () {
-      testWidgets('sends the roster as it is each time it opens',
+      testWidgets('starts at index 0 on first call and resumes at persisted index on next call',
           (tester) async {
-        // Closed, a runner added, then opened again: the assistants must get
-        // the roster with that runner.
-        var roster = 'roster-before';
-        final starts = <int>[];
-        Future<bool> close({
+        final capturedIndices = <int>[];
+
+        Future<bool> fakeShowFlow({
           required BuildContext context,
           required List<FlowStep> steps,
           bool showProgressIndicator = true,
@@ -92,18 +94,17 @@ void main() {
           StepChangedCallback? onStepChanged,
           void Function(int lastIndex)? onDismiss,
         }) async {
-          starts.add(initialIndex);
-          onDismiss?.call(0);
+          capturedIndices.add(initialIndex);
+          onDismiss?.call(1);
           return false;
         }
 
         final controller = _buildController(
           mockMasterRace,
           devices: devices,
-          encodeRaceData: (_) async => 'race',
-          encodeBibData: (_) async => roster,
-          showFlowFn: close,
+          showFlowFn: fakeShowFlow,
         );
+
         BuildContext? ctx;
         await tester.pumpWidget(MaterialApp(
           home: Builder(builder: (context) {
@@ -111,14 +112,12 @@ void main() {
             return const SizedBox();
           }),
         ));
-        await controller.showPreRaceFlow(ctx!, false);
-        expect(devices.bibRecorder!.data, 'race---roster-before');
 
-        roster = 'roster-after';
+        await controller.showPreRaceFlow(ctx!, false);
         await controller.showPreRaceFlow(ctx!, false);
 
-        expect(devices.bibRecorder!.data, 'race---roster-after');
-        expect(starts, [0, 0]);
+        expect(capturedIndices[0], 0);
+        expect(capturedIndices[1], 1);
       });
 
       testWidgets('forwards showProgressIndicator correctly', (tester) async {
@@ -140,8 +139,6 @@ void main() {
         final controller = _buildController(
           mockMasterRace,
           devices: devices,
-          encodeRaceData: (_) async => 'race',
-          encodeBibData: (_) async => 'roster',
           showFlowFn: fakeShowFlow,
         );
 
@@ -179,8 +176,6 @@ void main() {
         final controller = _buildController(
           mockMasterRace,
           devices: devices,
-          encodeRaceData: (_) async => 'race',
-          encodeBibData: (_) async => 'roster',
           showFlowFn: fakeShowFlow,
         );
 
@@ -195,134 +190,69 @@ void main() {
         await controller.showPreRaceFlow(ctx!, false);
 
         expect(capturedSteps, isNotNull);
-        expect(capturedSteps!.single, isA<ShareRaceStep>());
+        expect(capturedSteps!.length, 3);
+        expect(capturedSteps![0], isA<ReviewRunnersStep>());
+        expect(capturedSteps![1], isA<ShareRaceStep>());
+        expect(capturedSteps![2], isA<PreRaceFlowCompleteStep>());
       });
     });
 
     // -----------------------------------------------------------------------
-    group('preparing what is sent', () {
-      Future<bool> noFlow({
-        required BuildContext context,
-        required List<FlowStep> steps,
-        bool showProgressIndicator = true,
-        int initialIndex = 0,
-        StepChangedCallback? onStepChanged,
-        void Function(int lastIndex)? onDismiss,
-      }) async =>
-          false;
+    group('ReviewRunnersStep.onNext', () {
+      test('assigns encoded race and bib data to devices on success', () async {
+        const raceEncoded = 'encoded_race';
+        const bibEncoded = 'encoded_bib';
 
-      Future<void> open(WidgetTester tester, PreRaceController controller) async {
-        BuildContext? ctx;
-        await tester.pumpWidget(MaterialApp(
-          home: Builder(builder: (context) {
-            ctx = context;
-            return const SizedBox();
-          }),
-        ));
-        await controller.showPreRaceFlow(ctx!, false);
-      }
-
-      testWidgets('gives each device the race, and the Bib Recorder the roster',
-          (tester) async {
         final controller = _buildController(
           mockMasterRace,
           devices: devices,
-          encodeRaceData: (_) async => 'encoded_race',
-          encodeBibData: (_) async => 'encoded_bib',
-          showFlowFn: noFlow,
+          encodeRaceData: (_) async => raceEncoded,
+          encodeBibData: (_) async => bibEncoded,
         );
 
-        await open(tester, controller);
+        final onNext = controller.buildSteps()[0].onNext!;
+        await onNext();
 
-        expect(devices.raceTimer!.data, 'encoded_race');
-        expect(devices.bibRecorder!.data, 'encoded_race---encoded_bib');
+        expect(devices.raceTimer!.data, raceEncoded);
+        expect(devices.bibRecorder!.data, '$raceEncoded---$bibEncoded');
+        expect(devices.bibRecorderV2!.data, '$raceEncoded---$bibEncoded');
+        expect(devices.verifier!.data, '$raceEncoded---$bibEncoded');
+        expect(devices.fixer!.data, '$raceEncoded---$bibEncoded');
       });
 
-      testWidgets('sends nothing when the race cannot be encoded',
-          (tester) async {
+      test('returns early without setting device data when race encoding is empty',
+          () async {
         final controller = _buildController(
           mockMasterRace,
           devices: devices,
           encodeRaceData: (_) async => '',
           encodeBibData: (_) async => 'encoded_bib',
-          showFlowFn: noFlow,
         );
 
-        await open(tester, controller);
+        final onNext = controller.buildSteps()[0].onNext!;
+        await onNext();
 
         expect(devices.raceTimer!.data, '');
         expect(devices.bibRecorder!.data, '');
       });
 
-      testWidgets('gives the Bib Recorder nothing when the roster cannot be '
-          'encoded', (tester) async {
+      test('returns early without setting bib data when bib encoding is empty',
+          () async {
+        const raceEncoded = 'encoded_race';
+
         final controller = _buildController(
           mockMasterRace,
           devices: devices,
-          encodeRaceData: (_) async => 'encoded_race',
+          encodeRaceData: (_) async => raceEncoded,
           encodeBibData: (_) async => '',
-          showFlowFn: noFlow,
         );
 
-        await open(tester, controller);
+        final onNext = controller.buildSteps()[0].onNext!;
+        await onNext();
 
-        expect(devices.raceTimer!.data, 'encoded_race');
+        expect(devices.raceTimer!.data, raceEncoded);
         expect(devices.bibRecorder!.data, '');
       });
-    });
-  });
-
-  // =========================================================================
-  group('showSendAgainSheet', () {
-    Future<BuildContext> host(WidgetTester tester) async {
-      late BuildContext context;
-      await tester.pumpWidget(MaterialApp(
-        home: Builder(builder: (c) {
-          context = c;
-          return const Scaffold();
-        }),
-      ));
-      return context;
-    }
-
-    testWidgets('sends the race and roster as they are now', (tester) async {
-      final again =
-          DevicesManager(DeviceName.coach, DeviceType.advertiserDevice, data: '');
-      final controller = _buildController(
-        mockMasterRace,
-        devices: devices,
-        encodeRaceData: (_) async => 'RACE',
-        encodeBibData: (_) async => 'BIBS',
-      )..createDevices = () => again;
-      final context = await host(tester);
-
-      controller.showSendAgainSheet(context);
-      await tester.pump();
-      await tester.pump();
-
-      expect(again.raceTimer!.data, 'RACE');
-      expect(again.bibRecorder!.data, 'RACE---BIBS');
-      expect(find.text('Send Race Again'), findsOneWidget);
-      // The flow's own connections are left alone.
-      expect(devices.raceTimer!.data, '');
-    });
-
-    testWidgets('says so and opens nothing when the race cannot be prepared',
-        (tester) async {
-      final controller = _buildController(
-        mockMasterRace,
-        devices: devices,
-        encodeRaceData: (_) async => '',
-        encodeBibData: (_) async => 'BIBS',
-      );
-      final context = await host(tester);
-
-      await controller.showSendAgainSheet(context);
-      await tester.pump();
-
-      expect(find.text('Send Race Again'), findsNothing);
-      expect(find.textContaining('Could not prepare the race'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 10));
     });
   });
 }

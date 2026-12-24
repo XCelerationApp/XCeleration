@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'race_form_state.dart';
+import 'race_geo_controller.dart';
 import '../../../shared/models/database/race_runner.dart';
 import '../../../shared/models/database/team.dart';
 import '../../../core/utils/enums.dart' hide EventTypes;
@@ -14,6 +15,7 @@ import 'package:intl/intl.dart';
 import '../../races_screen/controller/i_parent_race_controller.dart';
 import '../services/i_race_service.dart';
 import '../../../core/services/service_locator.dart';
+import '../../../core/services/geo_location_service.dart';
 import '../../../core/services/date_picker_service.dart';
 import '../../../core/components/dialog_utils.dart';
 
@@ -45,11 +47,6 @@ class RaceScreenController with ChangeNotifier {
   List<RaceRunner>? _raceRunners;
   List<Team>? _teams;
   bool? _canEdit;
-  bool _canEditDetails = false;
-
-  /// Whether the race's details (distance, date, location) can be changed:
-  /// by its owner, until the results are saved.
-  bool get canEditDetails => _canEditDetails;
 
   Race get race {
     if (_isInitialLoading) {
@@ -70,16 +67,6 @@ class RaceScreenController with ChangeNotifier {
       throw StateError('Teams not loaded yet - check isLoading first');
     }
     return _teams!;
-  }
-
-  /// Whether this coach may correct the results once the race is finished.
-  bool get canEditResults => parentController.canEdit;
-
-  /// Deletes this race, after asking, and closes its sheet. The only way
-  /// used to be swiping its card on the races list, with nothing to say so.
-  Future<void> deleteRace(BuildContext context) async {
-    final deleted = await parentController.deleteRace(race, context);
-    if (deleted && context.mounted) Navigator.of(context).pop();
   }
 
   bool get canEdit {
@@ -122,13 +109,17 @@ class RaceScreenController with ChangeNotifier {
   final IDeviceConnectionFactory _devicesFactory;
   late final IRaceService _raceService;
 
+  late final RaceGeoController _geoController;
+
   RaceScreenController({
     required this.masterRace,
     required this.parentController,
+    IGeoLocationService? geoLocationService,
     IDatePickerService? datePickerService,
     MasterFlowController? flowController,
     IEventBus? eventBus,
     IDeviceConnectionFactory? devicesFactory,
+    RaceGeoController? geoController,
     IRaceService? raceService,
   })  : _datePickerService = datePickerService ?? DatePickerService(),
         _eventBus = eventBus ?? EventBus.instance,
@@ -136,6 +127,12 @@ class RaceScreenController with ChangeNotifier {
     _raceService = raceService ?? ServiceLocator.get<IRaceService>();
     this.flowController =
         flowController ?? MasterFlowController(raceController: this);
+    _geoController = geoController ??
+        RaceGeoController(
+          geoLocationService: geoLocationService ?? GeoLocationService(),
+          form: form,
+        );
+    _geoController.addListener(notifyListeners);
     form.addListener(notifyListeners);
     _masterRaceListener = () {
       if (_isRefreshing || _isInitialLoading) return;
@@ -147,6 +144,8 @@ class RaceScreenController with ChangeNotifier {
   @override
   void dispose() {
     masterRace.removeListener(_masterRaceListener);
+    _geoController.removeListener(notifyListeners);
+    _geoController.dispose();
     form.removeListener(notifyListeners);
     form.dispose();
     super.dispose();
@@ -185,10 +184,6 @@ class RaceScreenController with ChangeNotifier {
           (flowState == Race.FLOW_SETUP ||
               flowState == Race.FLOW_SETUP_COMPLETED ||
               flowState == Race.FLOW_PRE_RACE);
-      // Details such as the distance can still be corrected on race day,
-      // until the results are saved: a course is often remeasured or changed
-      // on the day. Runners stay locked once the race has gone out.
-      _canEditDetails = roleAllowsEdit && flowState != Race.FLOW_FINISHED;
 
       if (isInitial) {
         form.initializeFrom(_race!);
@@ -255,23 +250,30 @@ class RaceScreenController with ChangeNotifier {
     );
     notifyListeners();
 
-    // Setup is only marked done by the coach tapping Finish Setup. Doing it
-    // here, as soon as every detail was filled in, moved the race on to
-    // Send to Volunteers the moment the last runner was added.
+    // Pass already-loaded race and teams — avoids two extra DB reads.
+    final race = _race;
+    if (race == null) return;
+    final setupComplete = await _raceService.checkSetupComplete(
+      race: race,
+      teams: _teams ?? [],
+      masterRace: masterRace,
+      name: raceName,
+      location: location,
+      date: dateText,
+      distance: distanceText,
+    );
+    if (setupComplete && context.mounted) {
+      await updateRaceFlowState(context, Race.FLOW_SETUP_COMPLETED);
+    }
   }
 
   Future<void> handleFieldFocusLoss(
       BuildContext context, RaceField field) async {
     trackFieldChange(field);
-    if (form.hasUnsavedChanges && shouldAutosave && context.mounted) {
+    if (!_isSetupFlow() && form.hasUnsavedChanges && context.mounted) {
       await saveAllChanges(context);
     }
   }
-
-  /// Changes save as soon as a field is left, except, during setup, a change
-  /// to a detail already set, which waits for Save Changes (or Revert).
-  /// Filling in a new race's details the first time saves as it goes.
-  bool get shouldAutosave => !_isSetupFlow() || form.onlyFillsBlanks;
 
   bool _isSetupFlow() {
     final flowState = _race?.flowState;
@@ -330,10 +332,7 @@ class RaceScreenController with ChangeNotifier {
           DialogUtils.showMessageDialog(context,
               title: 'Setup Complete',
               message:
-                  'Your race is set up.\n\nOn race day you need two volunteers '
-                  'with XCeleration on their phones: a Timer and a Bib '
-                  'Recorder. Once you are at the race together, tap Send to '
-                  'Volunteers.',
+                  'You completed setting up your race!\n\nBefore race day, make sure you have two assistants with this app installed on their phones to help time the race.\nBegin the Sharing Race step once you are at the race with your assistants.',
               doneText: 'Got it');
         }
       });
@@ -357,10 +356,6 @@ class RaceScreenController with ChangeNotifier {
 
   Future<void> beginNextFlow(BuildContext context) =>
       flowController.beginNextFlow(context);
-
-  /// Opens the send page again once the race has gone to the volunteers.
-  Future<void> sendRaceAgain(BuildContext context) =>
-      flowController.preRaceController.showSendAgainSheet(context);
 
   // ---------------------------------------------------------------------------
   // Navigation
@@ -425,9 +420,6 @@ class RaceScreenController with ChangeNotifier {
     if (picked != null) {
       form.dateController.text = DateFormat('yyyy-MM-dd').format(picked);
       notifyListeners();
-      // Picking a date is the whole edit: record it, and save it at once
-      // outside setup, as leaving a typed field does.
-      if (context.mounted) await handleFieldFocusLoss(context, RaceField.date);
     }
   }
 
@@ -442,4 +434,15 @@ class RaceScreenController with ChangeNotifier {
       data: data,
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Geolocation — delegates to RaceGeoController
+
+  bool get isLocationButtonVisible => _geoController.isLocationButtonVisible;
+
+  Future<void> getCurrentLocation(BuildContext context) =>
+      _geoController.getCurrentLocation(context);
+
+  void updateLocationButtonVisibility() =>
+      _geoController.updateLocationButtonVisibility();
 }

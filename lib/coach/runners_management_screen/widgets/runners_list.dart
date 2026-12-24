@@ -130,8 +130,7 @@ class _RunnersListState extends State<RunnersList> {
 
     return ListView.builder(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       itemCount: teams.length,
       itemBuilder: (context, index) {
           final team = teams[index];
@@ -183,9 +182,6 @@ class _RunnersListState extends State<RunnersList> {
                                     else
                                       ListView.builder(
                                         shrinkWrap: true,
-                                        // Not the phone's safe-area inset,
-                                        // which left a gap under each team.
-                                        padding: EdgeInsets.zero,
                                         physics: const NeverScrollableScrollPhysics(),
                                         itemCount: raceRunners.length,
                                         itemBuilder: (context, i) {
@@ -312,24 +308,19 @@ class _EmptyState extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.lg),
           Text(
-            hasSearch ? 'No runners found' : 'No teams yet',
+            hasSearch
+                ? 'No teams or runners found'
+                : 'No Teams or Runners Added',
             style: AppTypography.titleSemibold.copyWith(
               color: AppColors.mediumColor,
             ),
           ),
-          if (hasSearch || !controller.isViewMode) ...[
+          if (hasSearch) ...[
             const SizedBox(height: AppSpacing.sm),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-              child: Text(
-                hasSearch
-                    ? 'Try a name, bib or team'
-                    : 'Tap Add Team to import a spreadsheet, bring a team '
-                        'from an earlier race, or make one.',
-                textAlign: TextAlign.center,
-                style: AppTypography.bodyRegular.copyWith(
-                  color: AppColors.mediumColor,
-                ),
+            Text(
+              'Try adjusting your search',
+              style: AppTypography.bodyRegular.copyWith(
+                color: AppColors.mediumColor,
               ),
             ),
           ],

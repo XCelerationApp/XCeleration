@@ -163,7 +163,7 @@ void main() {
 
         await controller.saveCurrentResults();
 
-        verifyNever(mockMasterRace.saveResults(any));
+        verifyNever(mockMasterRace.addResult(any));
       });
 
       test('skips when hasTimingConflicts is true', () async {
@@ -182,7 +182,7 @@ void main() {
 
         await controller.saveCurrentResults();
 
-        verifyNever(mockMasterRace.saveResults(any));
+        verifyNever(mockMasterRace.addResult(any));
       });
 
       test('skips when timingChunks is null', () async {
@@ -191,7 +191,7 @@ void main() {
 
         await controller.saveCurrentResults();
 
-        verifyNever(mockMasterRace.saveResults(any));
+        verifyNever(mockMasterRace.addResult(any));
       });
 
       test('skips when raceRunners is null', () async {
@@ -202,13 +202,13 @@ void main() {
 
         await controller.saveCurrentResults();
 
-        verifyNever(mockMasterRace.saveResults(any));
+        verifyNever(mockMasterRace.addResult(any));
       });
 
       test('saves results when no conflicts and matching data is present',
           () async {
         when(mockMasterRace.raceId).thenReturn(1);
-        when(mockMasterRace.saveResults(any)).thenAnswer((_) async {});
+        when(mockMasterRace.addResult(any)).thenAnswer((_) async {});
 
         controller.raceRunners = [_runner(1)];
         controller.timingChunks = [
@@ -217,95 +217,7 @@ void main() {
 
         await controller.saveCurrentResults();
 
-        verify(mockMasterRace.saveResults(any)).called(1);
-      });
-
-      test('saves every finisher in finish order in a single call', () async {
-        // One call lets a reload replace earlier results as a whole rather
-        // than being rejected runner by runner as duplicates.
-        when(mockMasterRace.raceId).thenReturn(1);
-        when(mockMasterRace.saveResults(any)).thenAnswer((_) async {});
-        controller.raceRunners = [_runner(1), _runner(2)];
-        controller.timingChunks = [
-          TimingChunk(id: 0, timingData: [
-            TimingDatum(time: '10:00.0'),
-            TimingDatum(time: '10:05.0'),
-          ]),
-        ];
-
-        await controller.saveCurrentResults();
-
-        final saved = verify(mockMasterRace.saveResults(captureAny))
-            .captured
-            .single as List<RaceResult>;
-        expect([for (final r in saved) r.place], [1, 2]);
-      });
-
-      test('refuses to save a time that cannot be read', () async {
-        // It used to be saved as 0:00, making that runner the race winner.
-        when(mockMasterRace.raceId).thenReturn(1);
-        controller.raceRunners = [_runner(1), _runner(2)];
-        controller.timingChunks = [
-          TimingChunk(id: 0, timingData: [
-            TimingDatum(time: '10:00.0'),
-            TimingDatum(time: 'TBD'),
-          ]),
-        ];
-
-        final error = await controller.saveCurrentResults();
-
-        expect(error, isNotNull);
-        expect(controller.hasError, isTrue);
-        verifyNever(mockMasterRace.saveResults(any));
-      });
-
-      test('returns an error instead of silently skipping on a count mismatch',
-          () async {
-        controller.raceRunners = [_runner(1), _runner(2)];
-        controller.timingChunks = [
-          TimingChunk(id: 0, timingData: [TimingDatum(time: '10:00.0')]),
-        ];
-
-        final error = await controller.saveCurrentResults();
-
-        expect(error, isNotNull);
-        verifyNever(mockMasterRace.saveResults(any));
-      });
-
-      test('refuses to save a runner twice', () async {
-        final runner = _runner(1);
-        controller.raceRunners = [runner, runner];
-        controller.timingChunks = [
-          TimingChunk(id: 0, timingData: [
-            TimingDatum(time: '10:00.0'),
-            TimingDatum(time: '10:05.0'),
-          ]),
-        ];
-
-        final error = await controller.saveCurrentResults();
-
-        expect(error!.userMessage, contains('more than once'));
-        verifyNever(mockMasterRace.saveResults(any));
-      });
-
-      test('returns an error while conflicts remain', () async {
-        controller.hasBibConflicts = true;
-        expect(await controller.saveCurrentResults(), isNotNull);
-      });
-
-      test('sets an error when saving fails', () async {
-        when(mockMasterRace.raceId).thenReturn(1);
-        when(mockMasterRace.saveResults(any))
-            .thenAnswer((_) async => throw Exception('db error'));
-        controller.raceRunners = [_runner(1)];
-        controller.timingChunks = [
-          TimingChunk(id: 0, timingData: [TimingDatum(time: '10:00.0')]),
-        ];
-
-        final error = await controller.saveCurrentResults();
-
-        expect(error, isNotNull);
-        expect(controller.hasError, isTrue);
+        verify(mockMasterRace.addResult(any)).called(1);
       });
     });
 
@@ -316,42 +228,19 @@ void main() {
         expect(controller.containsBibConflicts(), isFalse);
       });
 
-      test('returns false when raceRunners has no unresolved bib entries', () {
+      test('returns false when raceRunners has no int entries', () {
         controller.raceRunners = [_runner(1), _runner(2)];
         expect(controller.containsBibConflicts(), isFalse);
       });
 
-      test('returns true when raceRunners contains an unresolved bib', () {
-        // A String in the list is a bib number that still needs resolving.
-        controller.raceRunners = [_runner(1), '99'];
+      test('returns true when raceRunners contains an int entry', () {
+        // int in the list represents an unresolved bib number conflict
+        controller.raceRunners = [_runner(1), 99];
         expect(controller.containsBibConflicts(), isTrue);
       });
     });
 
     // -----------------------------------------------------------------------
-    // A coach who leaves the conflict screen part way comes back with some
-    // places settled. The rest used to become empty entries that no longer
-    // counted as conflicts: Next opened onto a page that could not save.
-    group('bibs resolved part way', () {
-      test('the bibs not yet resolved are still conflicts', () async {
-        controller.raceRunners = ['9904', '9905'];
-
-        await controller.applySettledFinishes({1: _runner(1)});
-
-        expect((controller.raceRunners![0] as RaceRunner).runner.runnerId, 1);
-        expect(controller.raceRunners![1], '9905');
-        expect(controller.hasBibConflicts, isTrue);
-      });
-
-      test('with every bib resolved, none are left', () async {
-        controller.raceRunners = ['9904', '9905'];
-
-        await controller.applySettledFinishes({1: _runner(1), 2: _runner(2)});
-
-        expect(controller.hasBibConflicts, isFalse);
-      });
-    });
-
     group('containsTimingConflicts', () {
       test('returns false when timingChunks is null', () {
         controller.timingChunks = null;
@@ -498,7 +387,7 @@ void main() {
       });
 
       testWidgets(
-          'marks the second occurrence of a duplicate bib as a conflict',
+          'converts second occurrence of duplicate bib to int conflict',
           (tester) async {
         late BuildContext capturedContext;
         await tester.pumpWidget(
@@ -528,126 +417,11 @@ void main() {
         expect(controller.raceRunners, isNotNull);
         expect(controller.raceRunners!.length, 2);
         expect(controller.raceRunners![0], isA<RaceRunner>());
-        expect(controller.raceRunners![1], '1');
+        expect(controller.raceRunners![1], isA<int>());
       });
     });
 
     // -----------------------------------------------------------------------
-    group('processReceivedData — data integrity', () {
-      Future<BuildContext> pumpContext(WidgetTester tester) async {
-        late BuildContext ctx;
-        await tester.pumpWidget(MaterialApp(
-          home: Builder(builder: (c) {
-            ctx = c;
-            return const SizedBox();
-          }),
-        ));
-        return ctx;
-      }
-
-      testWidgets('stops with an error when a finish time cannot be read',
-          (tester) async {
-        final ctx = await pumpContext(tester);
-        when(mockMasterRace.getRaceRunnerByBib('1'))
-            .thenAnswer((_) async => _runner(1));
-        when(mockMasterRace.getRaceRunnerByBib('2'))
-            .thenAnswer((_) async => _runner(2));
-        devices.bibRecorder!.data =
-            '{"teams":["EAGLES"],"r":[["1","R1",0,"11"],["2","R2",0,"11"]]}';
-        // "1O:05.0" is garbled; dropping it would shift runner 2 onto no time.
-        devices.raceTimer!.data = '10:00.0,1O:05.0,CR 0 11:00.0';
-
-        await controller.processReceivedData(ctx);
-
-        expect(controller.hasError, isTrue);
-        expect(controller.timingChunks, isNull);
-      });
-
-      testWidgets('stops with an error when no finish times arrive',
-          (tester) async {
-        final ctx = await pumpContext(tester);
-        when(mockMasterRace.getRaceRunnerByBib('1'))
-            .thenAnswer((_) async => _runner(1));
-        devices.bibRecorder!.data = '{"teams":["EAGLES"],"r":[["1","R1",0,"11"]]}';
-        devices.raceTimer!.data = ' ';
-
-        await controller.processReceivedData(ctx);
-
-        expect(controller.hasError, isTrue);
-      });
-
-      testWidgets('keeps a non-numeric unknown bib as text', (tester) async {
-        final ctx = await pumpContext(tester);
-        when(mockMasterRace.getRaceRunnerByBib('A12'))
-            .thenAnswer((_) async => null);
-        devices.bibRecorder!.data = '{"teams":[],"r":[["A12","",null,""]]}';
-        devices.raceTimer!.data = '10:00.0,CR 0 10:30.0';
-
-        await controller.processReceivedData(ctx);
-
-        expect(controller.raceRunners, ['A12']);
-        expect(controller.hasBibConflicts, isTrue);
-      });
-
-      testWidgets(
-          'an old Timer\'s extra time after a confirmation becomes '
-          'resolvable', (tester) async {
-        final ctx = await pumpContext(tester);
-        for (final bib in ['1', '2']) {
-          when(mockMasterRace.getRaceRunnerByBib(bib))
-              .thenAnswer((_) async => _runner(int.parse(bib)));
-        }
-        devices.bibRecorder!.data =
-            '{"teams":["EAGLES"],"r":[["1","R1",0,"11"],["2","R2",0,"11"]]}';
-        // Three confirmed times, then "extra time" with no times of its own.
-        devices.raceTimer!.data =
-            '10:00.0,10:05.0,10:10.0,CR 0 10:15.0,ET 1 10:20.0';
-
-        await controller.processReceivedData(ctx);
-
-        expect(controller.hasError, isFalse);
-        final chunk = controller.timingChunks!.single;
-        expect(chunk.timingData.map((d) => d.time),
-            ['10:00.0', '10:05.0', '10:10.0']);
-        expect(chunk.conflictRecord!.conflict!.type, ConflictType.extraTime);
-        expect(chunk.recordCount, 2);
-        expect(controller.hasTimingConflicts, isTrue);
-      });
-
-      testWidgets('drops everything from a load that fails part-way',
-          (tester) async {
-        final ctx = await pumpContext(tester);
-        when(mockMasterRace.getRaceRunnerByBib('1'))
-            .thenAnswer((_) async => _runner(1));
-        devices.bibRecorder!.data =
-            '{"teams":["EAGLES"],"r":[["1","R1",0,"11"]]}';
-        // Four more finishers than bibs, more than the last chunk can drop.
-        devices.raceTimer!.data =
-            '10:00.0,10:01.0,10:02.0,CR 0 10:03.0,10:04.0,10:05.0,CR 0 10:06.0';
-
-        await controller.processReceivedData(ctx);
-
-        expect(controller.hasError, isTrue);
-        expect(controller.resultsLoaded, isFalse);
-        expect(controller.raceRunners, isNull);
-        expect(controller.timingChunks, isNull);
-        // Nothing half-loaded can be saved.
-        expect(await controller.saveCurrentResults(), isNull);
-        verifyNever(mockMasterRace.saveResults(any));
-      });
-
-      testWidgets('stops with an error when no bibs arrive', (tester) async {
-        final ctx = await pumpContext(tester);
-        devices.bibRecorder!.data = '{"teams":[],"r":[]}';
-        devices.raceTimer!.data = '10:00.0,CR 0 10:30.0';
-
-        await controller.processReceivedData(ctx);
-
-        expect(controller.hasError, isTrue);
-        expect(controller.resultsLoaded, isFalse);
-      });
-    });
-
     group('initialize', () {
       test('calls scheduler.addPostFrameCallback', () {
         final mockScheduler = MockIPostFrameCallbackScheduler();
@@ -779,8 +553,7 @@ void main() {
     group(
         '_ensureBibNumberAndRunnerRecordLengthsAreEqual via processReceivedData',
         () {
-      testWidgets(
-          'keeps every bib and flags a missing time when bibs outnumber finishers',
+      testWidgets('trims excess runners when raceRunners count > timing records',
           (tester) async {
         late BuildContext capturedContext;
         await tester.pumpWidget(
@@ -811,16 +584,11 @@ void main() {
 
         await controller.processReceivedData(capturedContext);
 
-        // The earliest bib used to be deleted, shifting everyone's time.
-        expect(controller.raceRunners?.length, 2);
-        final conflict = controller.timingChunks!.last.conflictRecord!.conflict!;
-        expect(conflict.type, ConflictType.missingTime);
-        expect(conflict.offBy, 1);
-        expect(controller.hasTimingConflicts, isTrue);
+        expect(controller.raceRunners?.length, 1);
       });
 
       testWidgets(
-          'flags an extra time when finishers outnumber bibs',
+          'adds missingTime conflict chunk when timing records > raceRunners count',
           (tester) async {
         late BuildContext capturedContext;
         await tester.pumpWidget(
@@ -847,12 +615,14 @@ void main() {
 
         await controller.processReceivedData(capturedContext);
 
-        // Adding a missing-time conflict here made the mismatch worse.
-        expect(controller.timingChunks, hasLength(1));
-        final conflict = controller.timingChunks!.last.conflictRecord!.conflict!;
-        expect(conflict.type, ConflictType.extraTime);
-        expect(conflict.offBy, 1);
-        expect(controller.hasTimingConflicts, isTrue);
+        final hasMissingTimeChunk = controller.timingChunks?.any(
+              (chunk) =>
+                  chunk.hasConflict &&
+                  chunk.conflictRecord!.conflict!.type ==
+                      ConflictType.missingTime,
+            ) ??
+            false;
+        expect(hasMissingTimeChunk, isTrue);
       });
     });
   });

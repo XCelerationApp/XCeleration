@@ -4,10 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:xceleration/core/components/dialog_utils.dart';
 import 'package:xceleration/core/services/auth_service.dart';
 import 'package:provider/provider.dart';
-import 'package:xceleration/core/repositories/i_database_connection_provider.dart';
 import 'package:xceleration/core/services/i_sync_service.dart';
-import 'otp_verification_screen.dart';
-import 'package:xceleration/core/services/service_locator.dart';
 import 'package:xceleration/core/services/profile_service.dart';
 import 'package:xceleration/core/components/page_route_animations.dart';
 import 'package:xceleration/coach/races_screen/screen/races_screen.dart';
@@ -57,7 +54,6 @@ class _SignInScreenState extends State<SignInScreen>
   bool _busy = false;
   String? _emailError;
   String? _passwordError;
-  String? _authError;
 
   late final AnimationController _shakeController;
   late final Animation<Offset> _shakeAnimation;
@@ -124,25 +120,14 @@ class _SignInScreenState extends State<SignInScreen>
     return true;
   }
 
-  /// Each user's races live in their own file, so nothing can be read or
-  /// synced until the right one is open.
-  Future<void> _openDatabaseForSignedInUser() async {
-    final userId = widget._authService.currentUserId;
-    if (userId == null) return;
-    await ServiceLocator.get<IDatabaseConnectionProvider>()
-        .openForUser(userId);
-  }
-
   Future<void> _submit() async {
-    // A second tap while the first is still going signs in twice and races
-    // two syncs against each other.
-    if (_busy) return;
     if (!_validate()) return;
     final syncService = context.read<ISyncService>();
     if (!await _connectivity.isOnline()) {
       if (!mounted) return;
-      setState(() => _authError =
-          'No internet connection. Please check your connection and try again.');
+      DialogUtils.showMessageDialog(context,
+          title: 'No internet connection',
+          message: 'Please check your connection and try again.');
       return;
     }
     setState(() => _busy = true);
@@ -151,7 +136,6 @@ class _SignInScreenState extends State<SignInScreen>
         final resp = await widget._authService.signInWithEmailPassword(
             _emailController.text.trim(), _passwordController.text);
         if (mounted && resp.session != null) {
-          await _openDatabaseForSignedInUser();
           try {
             await widget._profileService.ensureProfileUpsert();
             await syncService.syncAll();
@@ -165,21 +149,10 @@ class _SignInScreenState extends State<SignInScreen>
         final resp = await widget._authService.signUpWithEmailPassword(
             _emailController.text.trim(), _passwordController.text);
         if (resp.session == null) {
-          // The address has to be confirmed first. Signing in here would only
-          // fail with 'email not confirmed'.
-          if (!mounted) return;
-          await Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => OtpVerificationScreen(
-              email: _emailController.text.trim(),
-              mode: OtpMode.signup,
-              authService: widget._authService,
-              profileService: widget._profileService,
-            ),
-          ));
-          return;
+          await widget._authService.signInWithEmailPassword(
+              _emailController.text.trim(), _passwordController.text);
         }
         if (mounted) {
-          await _openDatabaseForSignedInUser();
           try {
             await widget._profileService.ensureProfileUpsert();
             await syncService.syncAll();
@@ -191,15 +164,12 @@ class _SignInScreenState extends State<SignInScreen>
         }
       }
     } catch (e) {
-      if (!mounted) return;
       if (e is gotrue.AuthApiException && e.code == 'user_already_exists') {
-        setState(() {
-          _isLogin = true;
-          _authError = _formatAuthError(e);
-        });
-      } else {
-        setState(() => _authError = _formatAuthError(e));
+        if (mounted) setState(() => _isLogin = true);
       }
+      if (!mounted) return;
+      DialogUtils.showMessageDialog(context,
+          title: 'Error', message: _formatAuthError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -259,14 +229,12 @@ class _SignInScreenState extends State<SignInScreen>
     try {
       await widget._authService
           .sendPasswordResetEmail(_emailController.text.trim());
-      if (!mounted) return;
-      await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => OtpVerificationScreen(
-          email: _emailController.text.trim(),
-          mode: OtpMode.passwordReset,
-          authService: widget._authService,
-        ),
-      ));
+      if (mounted) {
+        DialogUtils.showMessageDialog(context,
+            title: 'Reset email sent',
+            message:
+                "We've sent a password reset link to ${_emailController.text.trim()}.");
+      }
     } catch (e) {
       if (mounted) {
         DialogUtils.showMessageDialog(context,
@@ -281,7 +249,6 @@ class _SignInScreenState extends State<SignInScreen>
         _isLogin = !_isLogin;
         _emailError = null;
         _passwordError = null;
-        _authError = null;
       });
 
   @override
@@ -310,23 +277,16 @@ class _SignInScreenState extends State<SignInScreen>
                       passwordFocus: _passwordFocus,
                       emailError: _emailError,
                       passwordError: _passwordError,
-                      authError: _authError,
                       obscure: _obscure,
                       busy: _busy,
                       onEmailChanged: (_) {
-                        if (_emailError != null || _authError != null) {
-                          setState(() {
-                            _emailError = null;
-                            _authError = null;
-                          });
+                        if (_emailError != null) {
+                          setState(() => _emailError = null);
                         }
                       },
                       onPasswordChanged: (_) {
-                        if (_passwordError != null || _authError != null) {
-                          setState(() {
-                            _passwordError = null;
-                            _authError = null;
-                          });
+                        if (_passwordError != null) {
+                          setState(() => _passwordError = null);
                         }
                       },
                       onToggleObscure: () =>
@@ -411,7 +371,6 @@ class _FormBody extends StatefulWidget {
     required this.passwordFocus,
     required this.emailError,
     required this.passwordError,
-    required this.authError,
     required this.obscure,
     required this.busy,
     required this.onEmailChanged,
@@ -429,7 +388,6 @@ class _FormBody extends StatefulWidget {
   final FocusNode passwordFocus;
   final String? emailError;
   final String? passwordError;
-  final String? authError;
   final bool obscure;
   final bool busy;
   final ValueChanged<String> onEmailChanged;
@@ -523,23 +481,6 @@ class _FormBodyState extends State<_FormBody> {
               ),
             ),
           ],
-          AnimatedSize(
-            duration: AppAnimations.fast,
-            curve: AppAnimations.enter,
-            child: widget.authError != null
-                ? Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.md),
-                    child: Text(
-                      widget.authError!,
-                      style: AppTypography.smallCaption.copyWith(
-                        color: AppColors.redColor,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  )
-                : const SizedBox.shrink(),
-          ),
           SizedBox(height: widget.isLogin ? AppSpacing.xl : AppSpacing.xxl),
           ListenableBuilder(
             listenable: _buttonListenable,

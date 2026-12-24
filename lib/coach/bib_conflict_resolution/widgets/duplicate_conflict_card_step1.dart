@@ -4,57 +4,64 @@ part of 'duplicate_conflict_card.dart';
 // Step 1 — 2-occurrence path
 // ---------------------------------------------------------------------------
 
-class _TwoOccurrenceStep1 extends StatelessWidget {
+class _TwoOccurrenceStep1 extends StatefulWidget {
   const _TwoOccurrenceStep1({required this.conflict});
 
-  final DuplicateBibConflict conflict;
+  final MockDuplicateConflict conflict;
+
+  @override
+  State<_TwoOccurrenceStep1> createState() => _TwoOccurrenceStep1State();
+}
+
+class _TwoOccurrenceStep1State extends State<_TwoOccurrenceStep1> {
+  int? _confirmedPosition;
 
   @override
   Widget build(BuildContext context) {
-    final controller = context.read<ConflictResolutionController>();
+    if (_confirmedPosition != null) {
+      final leftover = widget.conflict.occurrences
+          .firstWhere((o) => o.position != _confirmedPosition);
+      return _InlineLeftoverAssignment(
+        confirmedPosition: _confirmedPosition!,
+        leftoverOccurrence: leftover,
+        conflict: widget.conflict,
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Bib #${conflict.bibNumber} was recorded at two finishes. Which '
-          'one was ${conflict.runner.runner.name ?? 'this runner'}? The other '
-          'was someone else: the number was typed wrong, or they had the '
-          'wrong bib number.',
+          'Bib #${widget.conflict.bibNumber} was recorded ${widget.conflict.occurrences.length} times. Select the finish time that belongs to this runner.',
           style: AppTypography.bodyRegular.copyWith(color: AppColors.mediumColor),
         ),
         const SizedBox(height: AppSpacing.md),
-        // The two the same height, whichever has a settled time: a smaller
-        // "About 17:56" box looked like the lesser choice.
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _OccurrenceTile(
-                  occurrence: conflict.occurrences[0],
-                  conflict: conflict,
-                  onConfirm: () => controller
-                      .chooseDuplicateOccurrence(conflict.occurrences[0].place),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _OccurrenceTile(
+                occurrence: widget.conflict.occurrences[0],
+                conflict: widget.conflict,
+                onConfirm: () => setState(
+                  () => _confirmedPosition = widget.conflict.occurrences[0].position,
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: _OccurrenceTile(
-                  occurrence: conflict.occurrences[1],
-                  conflict: conflict,
-                  onConfirm: () => controller
-                      .chooseDuplicateOccurrence(conflict.occurrences[1].place),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: _OccurrenceTile(
+                occurrence: widget.conflict.occurrences[1],
+                conflict: widget.conflict,
+                onConfirm: () => setState(
+                  () => _confirmedPosition = widget.conflict.occurrences[1].position,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.md),
         _TipBanner(),
-        const HowToDecide(
-          tips: ConflictTips.duplicateWhichIsTheirs,
-          lastResort: ConflictTips.bibLastResort,
-        ),
       ],
     );
   }
@@ -89,8 +96,8 @@ class _OccurrenceTile extends StatefulWidget {
     required this.onConfirm,
   });
 
-  final ConflictOccurrence occurrence;
-  final DuplicateBibConflict conflict;
+  final ({int position, String formattedTime}) occurrence;
+  final MockDuplicateConflict conflict;
   final VoidCallback onConfirm;
 
   @override
@@ -131,26 +138,19 @@ class _OccurrenceTileState extends State<_OccurrenceTile> {
         ),
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Text(
-              '${ordinal(widget.occurrence.place)} place',
+              '${ordinal(widget.occurrence.position)} place',
               style: AppTypography.smallBodyRegular.copyWith(
                 color: AppColors.mediumColor,
               ),
             ),
             const SizedBox(height: AppSpacing.xs),
-            // A range while the time itself is still in question.
-            if (widget.occurrence.timeLabel != null)
-              Text(
-                widget.occurrence.timeLabel!,
-                style: widget.occurrence.time != null
-                    ? AppTypography.displaySmall
-                    : AppTypography.bodyRegular
-                        .copyWith(color: AppColors.mediumColor),
-                textAlign: TextAlign.center,
-              ),
+            Text(
+              widget.occurrence.formattedTime,
+              style: AppTypography.displaySmall,
+            ),
             const SizedBox(height: AppSpacing.sm),
             TextButton(
               style: TextButton.styleFrom(
@@ -160,12 +160,10 @@ class _OccurrenceTileState extends State<_OccurrenceTile> {
               ),
               onPressed: () => showNearbySheet(
                 context,
-                entries: widget.occurrence.nearby,
-                allFinishers: widget.occurrence.allFinishers,
-                conflictPosition: widget.occurrence.place,
+                entries: widget.conflict.surroundingFinishers,
+                conflictPosition: widget.occurrence.position,
                 conflictBib: widget.conflict.bibNumber,
-                conflictTime: widget.occurrence.time,
-                conflictLabel: 'Is this ${widget.conflict.runner.runner.name ?? 'them'}?',
+                conflictTime: widget.occurrence.formattedTime,
               ),
               child: Text(
                 'See more ↓',
@@ -186,24 +184,19 @@ class _OccurrenceTileState extends State<_OccurrenceTile> {
 }
 
 // ---------------------------------------------------------------------------
-// Step 2 — who each of the other finishes was, one at a time
+// Step 2 — inline leftover assignment (2-occ path only)
 // ---------------------------------------------------------------------------
 
 class _InlineLeftoverAssignment extends StatefulWidget {
   const _InlineLeftoverAssignment({
     required this.confirmedPosition,
     required this.leftoverOccurrence,
-    required this.leftoversRemaining,
     required this.conflict,
   });
 
   final int confirmedPosition;
-  final ConflictOccurrence leftoverOccurrence;
-
-  /// How many of the bib's other finishes still need a runner, this one
-  /// included.
-  final int leftoversRemaining;
-  final DuplicateBibConflict conflict;
+  final ({int position, String formattedTime}) leftoverOccurrence;
+  final MockDuplicateConflict conflict;
 
   @override
   State<_InlineLeftoverAssignment> createState() =>
@@ -212,15 +205,12 @@ class _InlineLeftoverAssignment extends StatefulWidget {
 
 class _InlineLeftoverAssignmentState extends State<_InlineLeftoverAssignment> {
   String get _conflictLabel =>
-      '${ordinal(widget.leftoverOccurrence.place)} place '
+      '${ordinal(widget.leftoverOccurrence.position)} place '
       '(Bib #${widget.conflict.bibNumber})';
 
   @override
   Widget build(BuildContext context) {
     final leftover = widget.leftoverOccurrence;
-    final suggestions = context
-        .watch<ConflictResolutionController>()
-        .suggestionsFor(widget.conflict.bibNumber);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,14 +229,10 @@ class _InlineLeftoverAssignmentState extends State<_InlineLeftoverAssignment> {
             children: [
               const Icon(Icons.check, color: Color(0xFF4CAF50), size: 16),
               const SizedBox(width: AppSpacing.xs),
-              // Flexible so a narrow screen or large text wraps it instead of
-              // overflowing the banner.
-              Flexible(
-                child: Text(
-                  '${ordinal(widget.confirmedPosition)} place is correct',
-                  style: AppTypography.smallBodySemibold.copyWith(
-                    color: const Color(0xFF4CAF50),
-                  ),
+              Text(
+                '${ordinal(widget.confirmedPosition)} place is correct',
+                style: AppTypography.smallBodySemibold.copyWith(
+                  color: const Color(0xFF4CAF50),
                 ),
               ),
             ],
@@ -255,36 +241,27 @@ class _InlineLeftoverAssignmentState extends State<_InlineLeftoverAssignment> {
         const SizedBox(height: AppSpacing.lg),
         // Section header
         Text(
-          'Who finished ${ordinal(leftover.place)}?',
+          'Who finished ${ordinal(leftover.position)}?',
           style: AppTypography.titleSemibold,
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          [
-            ?leftover.time,
-            // Not "a typo": as often the runner had the wrong bib number.
-            'Recorded as #${widget.conflict.bibNumber}, but someone else',
-            if (widget.leftoversRemaining > 1)
-              '${widget.leftoversRemaining} finishes left',
-          ].join(' · '),
+          '${leftover.formattedTime} · Bib #${widget.conflict.bibNumber} was a typo here',
           style: AppTypography.caption.copyWith(color: AppColors.mediumColor),
         ),
         const SizedBox(height: AppSpacing.md),
         // Nearby context
         InlineContextPanel(
-          surroundingFinishers: leftover.nearby,
-          contextPosition: leftover.place,
-          conflictBib: widget.conflict.bibNumber,
-          conflictTime: leftover.time,
+          surroundingFinishers: widget.conflict.surroundingFinishers,
+          contextPosition: leftover.position,
         ),
         TextButton(
           onPressed: () => showNearbySheet(
             context,
-            entries: leftover.nearby,
-            allFinishers: leftover.allFinishers,
-            conflictPosition: leftover.place,
+            entries: widget.conflict.surroundingFinishers,
+            conflictPosition: leftover.position,
             conflictBib: widget.conflict.bibNumber,
-            conflictTime: leftover.time,
+            conflictTime: leftover.formattedTime,
           ),
           style: TextButton.styleFrom(padding: EdgeInsets.zero),
           child: Text(
@@ -293,46 +270,21 @@ class _InlineLeftoverAssignmentState extends State<_InlineLeftoverAssignment> {
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
-        // The bib was typed for someone else here: whose bib is one slip
-        // from it, or among the same team's bibs?
-        SuggestedRunners(
-          suggestions: suggestions,
-          onPick: (runner) => context
-              .read<ConflictResolutionController>()
-              .prepareAssignForDuplicate(runner, _conflictLabel),
-        ),
-        if (suggestions.isNotEmpty) const SizedBox(height: AppSpacing.sm),
-        // Find Runner: search the roster, or create the runner if they are
-        // not on it. The fallback once the app has made its best guesses.
-        suggestions.isEmpty
-            ? PrimaryButton(
-                text: 'Find Runner',
-                icon: Icons.search,
-                size: ButtonSize.fullWidth,
-                onPressed: () => _openFindSheet(context),
-              )
-            : SecondaryButton(
-                text: 'Find Someone Else',
-                icon: Icons.search,
-                size: ButtonSize.fullWidth,
-                onPressed: () => _openFindSheet(context),
-              ),
-        const HowToDecide(
-          tips: ConflictTips.whoWasIt,
-          lastResort: ConflictTips.bibLastResort,
+        _DupActionButtons(
+          onAssign: () => _openAssignSheet(context),
+          onCreate: () => _openCreateSheet(context),
         ),
       ],
     );
   }
 
-  Future<void> _openFindSheet(BuildContext context) async {
+  Future<void> _openAssignSheet(BuildContext context) async {
     final controller = context.read<ConflictResolutionController>();
     RaceRunner? pendingRunner;
-    String? newRunnerName;
 
     await sheet(
       context: context,
-      title: 'Find Runner',
+      title: 'Assign Existing Runner',
       body: ChangeNotifierProvider.value(
         value: controller,
         child: RunnerAssignmentList(
@@ -342,35 +294,24 @@ class _InlineLeftoverAssignmentState extends State<_InlineLeftoverAssignment> {
             pendingRunner = runner;
             Navigator.of(context).pop();
           },
-          onCreateNew: (name) {
-            newRunnerName = name;
-            Navigator.of(context).pop();
-          },
         ),
       ),
     );
 
     if (pendingRunner != null) {
       controller.prepareAssignForDuplicate(pendingRunner!, _conflictLabel);
-    } else if (newRunnerName != null && context.mounted) {
-      await _openCreateSheet(context, name: newRunnerName!);
     }
   }
 
-  Future<void> _openCreateSheet(BuildContext context,
-      {required String name}) async {
+  Future<void> _openCreateSheet(BuildContext context) async {
     final controller = context.read<ConflictResolutionController>();
     await sheet(
       context: context,
       title: 'Add New Runner',
-      body: CreateRunnerSheet(
+      body: MockCreateRunnerSheet(
         allKnownBibs: controller.allKnownBibs,
-        savedBibOwners: controller.savedBibOwners,
         teams: controller.teams,
         forbiddenBib: widget.conflict.bibNumber,
-        // The recorded bib is someone else's, so a free one, changeable.
-        autoBib: controller.nextFreeBib,
-        initialName: name,
         onCreated: (name, bib, team, grade) {
           controller.prepareCreateForDuplicate(
             name,
@@ -386,4 +327,51 @@ class _InlineLeftoverAssignmentState extends State<_InlineLeftoverAssignment> {
   }
 }
 
+
+class _DupActionButtons extends StatelessWidget {
+  const _DupActionButtons({required this.onAssign, required this.onCreate});
+
+  final VoidCallback onAssign;
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton.icon(
+          onPressed: onAssign,
+          icon: const Icon(Icons.person_outline, size: 18),
+          label: const Text('Assign Existing Runner'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.primaryColor,
+            backgroundColor: AppColors.selectedRoleColor,
+            side: const BorderSide(color: AppColors.primaryColor),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            textStyle: AppTypography.bodySemibold,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppBorderRadius.lg),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        ElevatedButton.icon(
+          onPressed: onCreate,
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Create New Runner'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primaryColor,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            textStyle: AppTypography.bodySemibold,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppBorderRadius.lg),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
 
