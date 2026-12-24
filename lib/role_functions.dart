@@ -4,8 +4,6 @@ import '../screens/timing_screen.dart';
 import '../screens/bib_number_screen.dart';
 import '../utils/app_colors.dart';
 import 'utils/sheet_utils.dart';
-import '../utils/tutorial_manager.dart';
-import '../utils/coach_mark.dart';
 
 class RoleOption {
   final String value;
@@ -50,7 +48,7 @@ final List<RoleOption> roleOptions = [
 Widget _buildRoleTitle(RoleOption role, String currentRole) {
   return Row(
     children: [
-      Icon(role.icon, size: 56, color: role.value == currentRole
+      Icon(role.icon, size: 45, color: role.value == currentRole
                   ? AppColors.selectedRoleTextColor
                   : AppColors.unselectedRoleTextColor),
       SizedBox(width: 8),
@@ -60,8 +58,8 @@ Widget _buildRoleTitle(RoleOption role, String currentRole) {
           Text(
             role.title,
             style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
               color: role.value == currentRole
                   ? AppColors.selectedRoleTextColor
                   : AppColors.unselectedRoleTextColor,
@@ -70,7 +68,7 @@ Widget _buildRoleTitle(RoleOption role, String currentRole) {
           Text(
             role.description,
             style: TextStyle(
-                fontSize: 14,
+                fontSize: 10,
                 fontWeight: FontWeight.w400,
                 color: role.value == currentRole
                     ? AppColors.selectedRoleTextColor
@@ -112,22 +110,54 @@ Widget _buildRoleListTile(BuildContext context, RoleOption role, String currentR
 }
 
 void changeRole(BuildContext context, String currentRole) {
-  sheet(
+  showModalBottomSheet(
+    backgroundColor: AppColors.backgroundColor,
     context: context,
-    title: 'Change Role',
-    body: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ...roleOptions.map((role) => _buildRoleListTile(context, role, currentRole)),
-        const SizedBox(height: 30),
-      ],
+    isScrollControlled: true,
+    enableDrag: true,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(16),
+      ),
+    ),
+    builder: (context) => Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          createSheetHandle(height: 10, width: 60),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8.0),
+                  child: Text(
+                    'Change Role',
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.darkColor,
+                    ),
+                  ),
+                ),
+                ...roleOptions.map((role) => _buildRoleListTile(context, role, currentRole)),
+                const SizedBox(height: 30),
+              ],
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
 
-Widget buildRoleBar(BuildContext context, String currentRole, TutorialManager tutorialManager) {
+Widget buildRoleBar(BuildContext context, String currentRole, String title) {
   return Container(
-    padding: EdgeInsets.only(bottom: 10, left: 5, right: 0),
+    padding: EdgeInsets.only(top: 50, bottom: 10, left: 5, right: 0),
     decoration: BoxDecoration(
       border: Border(
         bottom: BorderSide(
@@ -136,55 +166,36 @@ Widget buildRoleBar(BuildContext context, String currentRole, TutorialManager tu
         ),
       ),
     ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        buildTopUnusableSpaceSpacing(context),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            CoachMark(
-              id: 'role_bar_tutorial',
-              tutorialManager: tutorialManager,
-              config: const CoachMarkConfig(
-                title: 'Switch Roles',
-                alignmentX: AlignmentX.left,
-                alignmentY: AlignmentY.bottom,
-                description: 'Click here to switch between Coach, Timer, and Bib Recorder roles',
-                icon: Icons.touch_app,
-                type: CoachMarkType.targeted,
-                backgroundColor: Color(0xFF1976D2),
-                elevation: 12,
-              ),
-              child: buildRoleButton(context, currentRole)
+        Expanded(
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navBarColor,
             ),
-          ],
+          ),
+        ),
+        TextButton(
+          onPressed: () => changeRole(context, currentRole),
+          child: Row(
+            children: [
+              Text(
+                '${currentRole[0].toUpperCase()}${currentRole.substring(1)}',
+                style: TextStyle(fontSize: 20, color: AppColors.navBarTextColor),
+              ),
+              Icon(
+                Icons.keyboard_arrow_down,
+                size: 30,
+                color: AppColors.navBarTextColor,
+              ),
+            ],
+          ), 
         ),
       ],
     ),
-  );
-}
-
-Widget buildTopUnusableSpaceSpacing(BuildContext context) {
-  return SizedBox(height: 50);
-}
-
-Widget buildRoleButton(BuildContext context, String currentRole) {
-  return TextButton(
-    onPressed: () => changeRole(context, currentRole),
-    child: Row(
-      children: [
-        Text(
-          '${currentRole[0].toUpperCase()}${currentRole.substring(1)}',
-          style: TextStyle(fontSize: 20, color: AppColors.navBarTextColor),
-        ),
-        Icon(
-          Icons.keyboard_arrow_down,
-          size: 30,
-          color: AppColors.navBarTextColor,
-        ),
-      ],
-    ), 
   );
 }

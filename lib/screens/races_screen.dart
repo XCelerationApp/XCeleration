@@ -14,8 +14,6 @@ import '../utils/sheet_utils.dart';
 import 'dart:convert';
 import 'package:intl/intl.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
-import '../utils/tutorial_manager.dart';
-import '../utils/coach_mark.dart';
 
 class RacesScreen extends StatefulWidget {
   const RacesScreen({super.key});
@@ -34,11 +32,9 @@ class _RacesScreenState extends State<RacesScreen> {
   final distanceController = TextEditingController();
   final unitController = TextEditingController();
   final userlocationController = TextEditingController();
-  final List<TextEditingController> _teamControllers = [];
-  final List<Color> _teamColors = [];
+  List<TextEditingController> _teamControllers = [];
+  List<Color> _teamColors = [];
   String unit = 'mi';
-
-  final TutorialManager tutorialManager = TutorialManager();
   
   // Validation error messages
   String? nameError;
@@ -56,34 +52,6 @@ class _RacesScreenState extends State<RacesScreen> {
     _teamColors.add(Colors.white);
     _teamColors.add(Colors.white);
     unitController.text = 'mi';
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _setupTutorials();
-    });
-
-  }
-
-  void _setupTutorials() {
-    tutorialManager.startTutorial([
-      'swipe_tutorial',
-      'role_bar_tutorial',
-      'create_race_tutorial'  
-    ]);
-  }
-
-  Widget _buildSwipeTutorial(Widget child) {
-    return CoachMark(
-      id: 'swipe_tutorial',
-      tutorialManager: tutorialManager,
-      config: const CoachMarkConfig(
-        title: 'Swipe Actions',
-        description: 'Swipe left or right on a race to reveal more actions',
-        icon: Icons.swipe,
-        type: CoachMarkType.general,
-        backgroundColor: Color(0xFF1976D2),
-      ),
-      child: child,
-    );
   }
 
   @override
@@ -216,51 +184,84 @@ class _RacesScreenState extends State<RacesScreen> {
   void _showCreateRaceSheet(BuildContext context) {
     _resetControllers();
 
-    sheet(context: context, title: 'Create New Race', body: StatefulBuilder(
+    showModalBottomSheet(
+      backgroundColor: AppColors.backgroundColor,
+      context: context,
+      isScrollControlled: true,
+      enableDrag: true,
+      useSafeArea: true,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(16),
+        ),
+      ),
+      builder: (context) => StatefulBuilder(
         builder: (BuildContext context, StateSetter setSheetState) {
-          return _buildCreateRaceSheetContent(setSheetState);
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(context).viewInsets.bottom,
+            ),
+            child: SizedBox(
+              height: MediaQuery.of(context).size.height * 0.92,
+              child: _buildCreateRaceSheetContent(setSheetState),
+            ),
+          );
         },
-      ));
-  }
-
-  Widget _buildCreateRaceSheetContent(StateSetter setSheetState, {bool isEditing = false, int? raceId}) {
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // _buildCreateRaceSheetTitle(isEditing: isEditing),
-          _buildRaceNameField(setSheetState),
-          SizedBox(height: 12),
-          _buildCompetingTeamsField(setSheetState),
-          SizedBox(height: 12),
-          _buildRaceLocationField(setSheetState),
-          SizedBox(height: 12),
-          _buildRaceDateField(setSheetState),
-          SizedBox(height: 12),
-          _buildRaceDistanceField(setSheetState),
-          SizedBox(height: 12),
-          _buildActionButton(isEditing: isEditing, raceId: raceId),
-        ],
       ),
     );
   }
 
-  // Widget _buildCreateRaceSheetTitle({bool isEditing = false}) {
-  //   return Padding(
-  //     padding: const EdgeInsets.symmetric(vertical: 16),
-  //     child: Text(
-  //       isEditing ? 'Edit Race' : 'Create New Race',
-  //       style: const TextStyle(
-  //         fontSize: 24,
-  //         fontWeight: FontWeight.bold,
-  //       ),
-  //       textAlign: TextAlign.center,
-  //     ),
-  //   );
-  // }
+  Widget _buildCreateRaceSheetContent(StateSetter setSheetState, {bool isEditing = false, int? raceId}) {
+    return Column(
+      children: [
+        const SizedBox(height: 10),
+        createSheetHandle(height: 10, width: 60),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildCreateRaceSheetTitle(isEditing: isEditing),
+                _buildRaceNameField(setSheetState),
+                SizedBox(height: 16),
+                _buildCompetingTeamsField(setSheetState),
+                SizedBox(height: 16),
+                _buildRaceLocationField(setSheetState),
+                SizedBox(height: 16),
+                _buildRaceDateField(setSheetState),
+                SizedBox(height: 16),
+                _buildRaceDistanceField(setSheetState),
+                SizedBox(height: 16),
+                _buildActionButton(isEditing: isEditing, raceId: raceId),
+                const SizedBox(height: 16),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCreateRaceSheetTitle({bool isEditing = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Text(
+        isEditing ? 'Edit Race' : 'Create New Race',
+        style: const TextStyle(
+          fontSize: 24,
+          fontWeight: FontWeight.bold,
+        ),
+        textAlign: TextAlign.center,
+      ),
+    );
+  }
 
   Widget _buildActionButton({bool isEditing = false, int? raceId}) {
-    return ElevatedButton(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: ElevatedButton(
         onPressed: () async {
           final error = _getFirstError();
           if (error != null) {
@@ -302,12 +303,13 @@ class _RacesScreenState extends State<RacesScreen> {
             borderRadius: BorderRadius.circular(16),
           ),
           backgroundColor: AppColors.primaryColor,
-          fixedSize: const Size.fromHeight(64),
+          fixedSize: const Size.fromHeight(50),
         ),
         child: Text(
           isEditing ? 'Save Changes' : 'Create Race',
           style: const TextStyle(fontSize: 24, color: Colors.white),
         ),
+      ),
     );
   }
 
@@ -336,7 +338,6 @@ class _RacesScreenState extends State<RacesScreen> {
     return buildInputRow(
       label: 'Name',
       inputWidget: buildTextField(
-        context: context,
         controller: nameController,
         hint: 'Enter race name',
         error: nameError,
@@ -376,12 +377,11 @@ class _RacesScreenState extends State<RacesScreen> {
           int index = entry.key;
           TextEditingController controller = entry.value;
           return Padding(
-            padding: const EdgeInsets.only(bottom: 8.0),
+            padding: const EdgeInsets.symmetric(vertical: 8.0),
             child: Row(
               children: [
                 Expanded(
                   child: buildTextField(
-                    context: context,
                     controller: controller,
                     hint: 'Team name',
                     onChanged: (value) {
@@ -464,7 +464,6 @@ class _RacesScreenState extends State<RacesScreen> {
           Expanded(
             flex: 2,
             child: buildTextField(
-              context: context,
               controller: locationController,
               hint: (Platform.isIOS || Platform.isAndroid)
                   ? 'Other location'
@@ -494,7 +493,6 @@ class _RacesScreenState extends State<RacesScreen> {
     return buildInputRow(
       label: 'Date',
       inputWidget: buildTextField(
-        context: context,
         controller: dateController,
         hint: 'YYYY-MM-DD',
         error: dateError,
@@ -516,7 +514,6 @@ class _RacesScreenState extends State<RacesScreen> {
           Expanded(
             flex: 2,
             child: buildTextField(
-              context: context,
               controller: distanceController,
               hint: '0.0',
               error: distanceError,
@@ -543,7 +540,6 @@ class _RacesScreenState extends State<RacesScreen> {
   }
 
   Future<void> _getCurrentLocation() async {
-    if(!mounted) return;
     try {
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -551,19 +547,16 @@ class _RacesScreenState extends State<RacesScreen> {
       }
 
       if (permission == LocationPermission.deniedForever) {
-        if(!mounted) return;
         DialogUtils.showErrorDialog(context, message: 'Location permissions are permanently denied');
         return;
       }
 
       if (permission == LocationPermission.denied) {
-        if(!mounted) return;
         DialogUtils.showErrorDialog(context, message: 'Location permissions are denied');
         return;
       }
 
       if (!await Geolocator.isLocationServiceEnabled()) {
-        if(!mounted) return;
         DialogUtils.showErrorDialog(context, message: 'Location services are disabled');
         return;
       }
@@ -579,7 +572,6 @@ class _RacesScreenState extends State<RacesScreen> {
       _updateLocationButtonVisibility();
     } catch (e) {
       print('Error getting location: $e');
-      if(!mounted) return;
       DialogUtils.showErrorDialog(context, message: 'Could not get location');
     }
   }
@@ -629,160 +621,157 @@ class _RacesScreenState extends State<RacesScreen> {
     );
   }
 
-  void _showRaceScreen(int raceId) {
-    sheet(
+  void _showRaceInfo(int raceId) {
+    showModalBottomSheet(
+      backgroundColor: AppColors.backgroundColor,
       context: context,
-      showHeader: false,
-      body: RaceScreen(raceId: raceId), 
-      title: races.firstWhere((race) => race.raceId == raceId).raceName, 
+      isScrollControlled: true,
+      enableDrag: true,
+      useSafeArea: true,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(16),
+        ),
+      ),
+      builder: (context) => SizedBox(
+        height: MediaQuery.of(context).size.height * 0.9,
+        child: RaceInfoScreen(
+          raceId: raceId,
+        ),
+      ),
     );
   }
 
   Widget _buildRaceCard(Race race) {
-    return FutureBuilder<bool>(
-      future: DatabaseHelper.instance.isRaceFinished(race.raceId),
-      builder: (context, snapshot){
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return Center(child: CircularProgressIndicator());
-        } else if (snapshot.hasError) {
-          return Center(child: Text('Error: ${snapshot.error}'));
-        }
-        final bool raceFinished = snapshot.data ?? false;
-        return Slidable(
-          key: Key(race.raceId.toString()),
-          endActionPane: ActionPane(
-            extentRatio: 0.5,
-            motion: const DrawerMotion(),
-            dragDismissible: false,
-            children: [
-              CustomSlidableAction(
-                onPressed: (_) => _editRace(race),
-                backgroundColor: AppColors.primaryColor,
-                foregroundColor: Colors.white,
-                padding: EdgeInsets.zero,
-                autoClose: true,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.edit_outlined,
-                      size: 24,
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Edit',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
+    return Slidable(
+      key: Key(race.raceId.toString()),
+      endActionPane: ActionPane(
+        extentRatio: 0.5,
+        motion: const DrawerMotion(),
+        dragDismissible: false,
+        children: [
+          CustomSlidableAction(
+            onPressed: (_) => _editRace(race),
+            backgroundColor: AppColors.primaryColor,
+            foregroundColor: Colors.white,
+            padding: EdgeInsets.zero,
+            autoClose: true,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.edit_outlined,
+                  size: 24,
                 ),
-              ),
-              CustomSlidableAction(
-                onPressed: (_) => _deleteRace(race),
-                backgroundColor: AppColors.primaryColor.withRed(255),
-                foregroundColor: Colors.white,
-                padding: EdgeInsets.zero,
-                autoClose: true,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.delete_outline,
-                      size: 24,
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Delete',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 4),
+                const Text(
+                  'Edit',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-            width: double.infinity,
-            child: Card(
-              color: raceFinished ? Colors.lightGreen: AppColors.selectedRoleColor,
-              elevation: 2,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: InkWell(
-                onTap: () => _showRaceScreen(race.raceId),
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 16.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+          CustomSlidableAction(
+            onPressed: (_) => _deleteRace(race),
+            backgroundColor: AppColors.primaryColor.withRed(255),
+            foregroundColor: Colors.white,
+            padding: EdgeInsets.zero,
+            autoClose: true,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.delete_outline,
+                  size: 24,
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Delete',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+        width: double.infinity,
+        child: Card(
+          elevation: 2,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: InkWell(
+            onTap: () => _showRaceInfo(race.raceId),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    race.raceName,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
                     children: [
+                      const Icon(Icons.location_on, size: 16, color: Colors.grey),
+                      const SizedBox(width: 4),
                       Text(
-                        race.raceName,
+                        race.location,
                         style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Colors.grey,
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          const Icon(Icons.location_on, size: 16, color: AppColors.darkColor),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              race.location,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                color: AppColors.darkColor,
-                              ),
-                            ),
-                          ),
-                        ],
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(Icons.calendar_today, size: 16, color: Colors.grey),
+                      const SizedBox(width: 4),
+                      Text(
+                        DateFormat('MMMM d, y').format(race.raceDate),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Colors.grey,
+                        ),
                       ),
-                      const SizedBox(height: 8),
+                      const Spacer(),
                       Row(
                         children: [
-                          const Icon(Icons.calendar_today, size: 16, color: AppColors.darkColor),
+                          const Icon(Icons.directions_run, size: 16, color: Colors.grey),
                           const SizedBox(width: 4),
                           Text(
-                            DateFormat('MMM d, y').format(race.raceDate),
+                            '${race.distance} ${race.distanceUnit}',
                             style: const TextStyle(
-                              fontSize: 16,
-                              color: AppColors.darkColor,
+                              fontSize: 14,
+                              color: Colors.grey,
                             ),
-                          ),
-                          const Spacer(),
-                          Row(
-                            children: [
-                              const Icon(Icons.directions_run, size: 16, color: AppColors.darkColor),
-                              const SizedBox(width: 4),
-                              Text(
-                                '${race.distance} ${race.distanceUnit}',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  color: AppColors.darkColor,
-                                ),
-                              ),
-                            ],
                           ),
                         ],
                       ),
                     ],
                   ),
-                ),
+                ],
               ),
             ),
           ),
-        );
-      }
+        ),
+      ),
     );
   }
 
@@ -809,10 +798,18 @@ class _RacesScreenState extends State<RacesScreen> {
     }
 
     // Show the edit sheet
-    await sheet(
+    await showModalBottomSheet(
+      backgroundColor: AppColors.backgroundColor,
       context: context,
-      title: 'Edit Race',
-      body: StatefulBuilder(
+      isScrollControlled: true,
+      enableDrag: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(16),
+        ),
+      ),
+      builder: (context) => StatefulBuilder(
         builder: (BuildContext context, StateSetter setSheetState) {
           return Padding(
             padding: EdgeInsets.only(
@@ -852,53 +849,35 @@ class _RacesScreenState extends State<RacesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return TutorialRoot(
-      tutorialManager: tutorialManager,
-      child: Scaffold(
-        floatingActionButton: CoachMark(
-          id: 'create_race_tutorial',
-          tutorialManager: tutorialManager,
-          config: const CoachMarkConfig(
-            title: 'Create Race',
-            alignmentX: AlignmentX.left,
-            alignmentY: AlignmentY.top,
-            description: 'Click here to create a new race',
-            icon: Icons.add,
-            type: CoachMarkType.targeted,
-            backgroundColor: Color(0xFF1976D2),
-            elevation: 12,
-          ),
-          child: FloatingActionButton(
-            onPressed: () => _showCreateRaceSheet(context),
-            tooltip: 'Create new race',
-            backgroundColor: AppColors.primaryColor,
-            child: const Icon(Icons.add),
-          ),
-        ),
-        body: _buildSwipeTutorial(
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16.0, 0, 16.0, 16.0),
-            child: Column(
-              children: [
-                buildRoleBar(context, 'coach', tutorialManager),
-                const SizedBox(height: 15),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16.0, 0, 16.0, 16.0),
-                    child: FutureBuilder<List<Race>>(
-                      future: DatabaseHelper.instance.getAllRaces(),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState == ConnectionState.waiting) {
-                          return const Center(child: CircularProgressIndicator());
-                        } else if (snapshot.hasError) {
-                          return Center(child: Text('Error: ${snapshot.error}'));
-                        } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                          return const Center(child: Text('No races yet.'));
-                        }
-                        races = snapshot.data ?? [];
+    return Scaffold(
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => _showCreateRaceSheet(context),
+        tooltip: 'Create new race',
+        backgroundColor: AppColors.primaryColor,
+        child: Icon(Icons.add),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16.0, 0, 16.0, 16.0),
+        child: Column(
+          children: [
+            buildRoleBar(context, 'coach', 'Races'),
+            const SizedBox(height: 15),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                child: FutureBuilder<List<Race>>(
+                  future: DatabaseHelper.instance.getAllRaces(),
+                  builder: (context, snapshot){
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return Center(child: CircularProgressIndicator());
+                    } else if (snapshot.hasError) {
+                      return Center(child: Text('Error: ${snapshot.error}'));
+                    } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                      return Center(child: Text('No races found.'));
+                    }
+                    races = snapshot.data ?? [];
 
                     return ListView.builder(
-                      shrinkWrap: true,
                       itemCount: races.length,
                       itemBuilder: (context, index) {
                         return _buildRaceCard(races[index]);
@@ -906,13 +885,11 @@ class _RacesScreenState extends State<RacesScreen> {
                     );
                   },
                 ),
-                  ),
-                )
-              ]
-            ),
-          ),
-        )
+              ),
+            )
+          ]
       ),
+      )
     );
   }
 }
