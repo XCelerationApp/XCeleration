@@ -14,6 +14,8 @@ import '../utils/sheet_utils.dart';
 import 'dart:convert';
 import 'package:intl/intl.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import '../utils/tutorial_manager.dart';
+import '../utils/coach_mark.dart';
 
 class RacesScreen extends StatefulWidget {
   const RacesScreen({super.key});
@@ -32,9 +34,11 @@ class _RacesScreenState extends State<RacesScreen> {
   final distanceController = TextEditingController();
   final unitController = TextEditingController();
   final userlocationController = TextEditingController();
-  List<TextEditingController> _teamControllers = [];
-  List<Color> _teamColors = [];
+  final List<TextEditingController> _teamControllers = [];
+  final List<Color> _teamColors = [];
   String unit = 'mi';
+
+  final TutorialManager tutorialManager = TutorialManager();
   
   // Validation error messages
   String? nameError;
@@ -52,6 +56,34 @@ class _RacesScreenState extends State<RacesScreen> {
     _teamColors.add(Colors.white);
     _teamColors.add(Colors.white);
     unitController.text = 'mi';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _setupTutorials();
+    });
+
+  }
+
+  void _setupTutorials() {
+    tutorialManager.startTutorial([
+      'swipe_tutorial',
+      'role_bar_tutorial',
+      'create_race_tutorial'  
+    ]);
+  }
+
+  Widget _buildSwipeTutorial(Widget child) {
+    return CoachMark(
+      id: 'swipe_tutorial',
+      tutorialManager: tutorialManager,
+      config: const CoachMarkConfig(
+        title: 'Swipe Actions',
+        description: 'Swipe left or right on a race to reveal more actions',
+        icon: Icons.swipe,
+        type: CoachMarkType.general,
+        backgroundColor: Color(0xFF1976D2),
+      ),
+      child: child,
+    );
   }
 
   @override
@@ -540,6 +572,7 @@ class _RacesScreenState extends State<RacesScreen> {
   }
 
   Future<void> _getCurrentLocation() async {
+    if(!mounted) return;
     try {
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -547,16 +580,19 @@ class _RacesScreenState extends State<RacesScreen> {
       }
 
       if (permission == LocationPermission.deniedForever) {
+        if(!mounted) return;
         DialogUtils.showErrorDialog(context, message: 'Location permissions are permanently denied');
         return;
       }
 
       if (permission == LocationPermission.denied) {
+        if(!mounted) return;
         DialogUtils.showErrorDialog(context, message: 'Location permissions are denied');
         return;
       }
 
       if (!await Geolocator.isLocationServiceEnabled()) {
+        if(!mounted) return;
         DialogUtils.showErrorDialog(context, message: 'Location services are disabled');
         return;
       }
@@ -572,6 +608,7 @@ class _RacesScreenState extends State<RacesScreen> {
       _updateLocationButtonVisibility();
     } catch (e) {
       print('Error getting location: $e');
+      if(!mounted) return;
       DialogUtils.showErrorDialog(context, message: 'Could not get location');
     }
   }
@@ -849,46 +886,65 @@ class _RacesScreenState extends State<RacesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showCreateRaceSheet(context),
-        tooltip: 'Create new race',
-        backgroundColor: AppColors.primaryColor,
-        child: Icon(Icons.add),
-      ),
-      body: Padding(
-        padding: const EdgeInsets.fromLTRB(16.0, 0, 16.0, 16.0),
-        child: Column(
-          children: [
-            buildRoleBar(context, 'coach', 'Races'),
-            const SizedBox(height: 15),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                child: FutureBuilder<List<Race>>(
-                  future: DatabaseHelper.instance.getAllRaces(),
-                  builder: (context, snapshot){
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return Center(child: CircularProgressIndicator());
-                    } else if (snapshot.hasError) {
-                      return Center(child: Text('Error: ${snapshot.error}'));
-                    } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                      return Center(child: Text('No races found.'));
-                    }
-                    races = snapshot.data ?? [];
+    return TutorialRoot(
+      tutorialManager: tutorialManager,
+      child: Scaffold(
+        floatingActionButton: CoachMark(
+          id: 'create_race_tutorial',
+          tutorialManager: tutorialManager,
+          config: const CoachMarkConfig(
+            title: 'Create Race',
+            alignmentX: AlignmentX.left,
+            alignmentY: AlignmentY.top,
+            description: 'Click here to create a new race',
+            icon: Icons.add,
+            type: CoachMarkType.targeted,
+            backgroundColor: Color(0xFF1976D2),
+            elevation: 12,
+          ),
+          child: FloatingActionButton(
+            onPressed: () => _showCreateRaceSheet(context),
+            tooltip: 'Create new race',
+            backgroundColor: AppColors.primaryColor,
+            child: const Icon(Icons.add),
+          ),
+        ),
+        body: _buildSwipeTutorial(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16.0, 0, 16.0, 16.0),
+            child: Column(
+              children: [
+                buildRoleBar(context, 'coach', tutorialManager),
+                const SizedBox(height: 15),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16.0, 0, 16.0, 16.0),
+                    child: FutureBuilder<List<Race>>(
+                      future: DatabaseHelper.instance.getAllRaces(),
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState == ConnectionState.waiting) {
+                          return const Center(child: CircularProgressIndicator());
+                        } else if (snapshot.hasError) {
+                          return Center(child: Text('Error: ${snapshot.error}'));
+                        } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                          return const Center(child: Text('No races yet.'));
+                        }
+                        races = snapshot.data ?? [];
 
-                    return ListView.builder(
-                      itemCount: races.length,
-                      itemBuilder: (context, index) {
-                        return _buildRaceCard(races[index]);
+                        return ListView.builder(
+                          itemCount: races.length,
+                          itemBuilder: (context, index) {
+                            return _buildRaceCard(races[index]);
+                          },
+                        );
                       },
-                    );
-                  },
+                    ),
+                  ),
                 ),
-              ),
-            )
-          ]
-      ),
+              ],
+            ),
+          ),
+        ),
       )
     );
   }
