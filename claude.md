@@ -46,6 +46,8 @@ When adding or changing mocks (e.g. after `@GenerateMocks` changes):
 /Users/finiandonnelley/Programming_project/flutter/bin/dart run build_runner build --delete-conflicting-outputs
 ```
 
+After regenerating mocks, scan every `.mocks.dart` file for redundant per-line ignores. If the file header already has `// ignore_for_file: <diagnostic>`, remove any matching `// ignore: <diagnostic>` lines elsewhere in the file — they cause a `duplicate_ignore` lint error in CI.
+
 ## Running Tests
 
 Always use the custom test runner — it parses `flutter test --reporter=json` and prints a concise summary that fits in a single Bash tool read:
@@ -63,6 +65,15 @@ Output: pass/fail/skip counts + test name and first few error lines for each fai
 Use `-v` when the default output truncates the error and more context is needed.
 
 Do NOT use `flutter test` directly for reading results — its raw output exceeds the Bash tool's readable limit. Do NOT add `2>&1` to the runner command.
+
+## Issue Worktree Workflow
+
+Start an issue: `python3 scripts/start_issue.py 123` (from the main repo).
+Finish an issue: `/done` (from Claude Code inside the worktree).
+
+See `skills/GIT_WORKFLOW_SKILL.md` and `skills/LINEAR_WORKFLOW_SKILL.md` for full details.
+
+---
 
 ## When Unsure — Ask First
 
