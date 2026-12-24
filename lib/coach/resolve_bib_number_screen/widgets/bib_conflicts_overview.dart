@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/utils/logger.dart';
 import 'package:xceleration/core/utils/sheet_utils.dart';
 import 'package:xceleration/shared/models/database/master_race.dart';
 import 'package:xceleration/shared/models/database/race_runner.dart';
@@ -29,76 +28,52 @@ class BibConflictsOverview extends StatefulWidget {
 class _BibConflictsOverviewState extends State<BibConflictsOverview> {
   late List<dynamic> _raceRunners;
   List<RaceRunner>? _unknownRaceRunners;
-  Set<RaceRunner>? _duplicateRaceRunners;
-  List<int>? _duplicateBibNumberPlaces;
+  List<RaceRunner>? _duplicateRaceRunners;
   List<RaceRunner>? _errorRaceRunners;
-  bool _resolved = false;
 
   @override
   void initState() {
     super.initState();
     _raceRunners = widget.raceRunners;
-    Logger.d('Loading race runners');
 
     _getErrorRaceRunners();
   }
 
   Future<void> _getErrorRaceRunners() async {
-    _resolved = false;
-    Logger.d('Race Runners: $_raceRunners');
     try {
       final unknownRunners = <RaceRunner>[];
-      final duplicateRunners = <RaceRunner>{};
-      final duplicateBibNumberPlaces = <int>[];
+      final duplicateRunners = <RaceRunner>[];
+
+      // Collect runners for bib numbers that need resolution
+      for (final item in _raceRunners) {
+        if (item is int) {
+          // Create a placeholder runner for display purposes
+          final placeholderRunner = RaceRunner(
+            raceId: widget.masterRace.raceId,
+            runner: Runner(bibNumber: item.toString()),
+            team: Team(),
+          );
+          unknownRunners.add(placeholderRunner);
+        }
+      }
 
       // Find duplicate bibs within the resolved runners
       final seenBibs = <String>{};
-      for (int i = 0; i < _raceRunners.length; i++) {
-        final item = _raceRunners[i];
+      for (final item in _raceRunners) {
         if (item is RaceRunner) {
           final bibNumber = item.runner.bibNumber!;
           if (seenBibs.contains(bibNumber)) {
             duplicateRunners.add(item);
-            duplicateBibNumberPlaces.add(i);
           } else {
             seenBibs.add(bibNumber);
           }
         }
       }
 
-      // Collect runners for bib numbers that need resolution.
-      // Fire all DB lookups concurrently rather than awaiting each one in turn.
-      final futures = <Future<RaceRunner?>>[];
-      final futureIndices = <int>[];
-
-      for (int i = 0; i < _raceRunners.length; i++) {
-        final bibNumber = _raceRunners[i];
-        if (bibNumber is int) {
-          if (seenBibs.contains(bibNumber.toString())) {
-            futures.add(widget.masterRace.getRaceRunnerByBib(bibNumber.toString()));
-            futureIndices.add(i);
-          } else {
-            // Create a placeholder runner for display purposes
-            unknownRunners.add(RaceRunner(
-              raceId: widget.masterRace.raceId,
-              runner: Runner(bibNumber: bibNumber.toString()),
-              team: Team(),
-            ));
-          }
-        }
-      }
-
-      final resolved = await Future.wait(futures);
-      for (int j = 0; j < resolved.length; j++) {
-        duplicateRunners.add(resolved[j]!);
-        duplicateBibNumberPlaces.add(futureIndices[j]);
-      }
-
       if (mounted) {
         setState(() {
           _unknownRaceRunners = unknownRunners;
           _duplicateRaceRunners = duplicateRunners;
-          _duplicateBibNumberPlaces = duplicateBibNumberPlaces;
           _errorRaceRunners = [...unknownRunners, ...duplicateRunners];
         });
       }
@@ -106,8 +81,7 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
       if (mounted) {
         setState(() {
           _unknownRaceRunners = [];
-          _duplicateRaceRunners = {};
-          _duplicateBibNumberPlaces = [];
+          _duplicateRaceRunners = [];
           _errorRaceRunners = [];
         });
       }
@@ -121,7 +95,6 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
       setState(() {
         _raceRunners = widget.raceRunners;
       });
-      _getErrorRaceRunners();
     }
   }
 
@@ -133,15 +106,13 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
     final errorRaceRunners = _errorRaceRunners!;
 
     if (errorRaceRunners.isEmpty) {
-      // All conflicts resolved - call onResolved callback exactly once per resolution event.
-      if (!_resolved) {
-        _resolved = true;
-        final resolvedRunners = _raceRunners.whereType<RaceRunner>().toList();
-        // Use addPostFrameCallback to ensure the widget tree is updated before calling the callback
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) widget.onResolved(resolvedRunners);
-        });
-      }
+      // All conflicts resolved - call onResolved callback and close the sheet
+      final resolvedRunners = _raceRunners.whereType<RaceRunner>().toList();
+
+      // Use addPostFrameCallback to ensure the widget tree is updated before calling the callback
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.onResolved(resolvedRunners);
+      });
 
       return Center(
         child: Column(
@@ -240,55 +211,34 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
               raceId: widget.masterRace.raceId,
               raceRunners: _raceRunners.whereType<RaceRunner>().toList(),
               onComplete: (record) => Navigator.pop(context, record),
-              onAssignOriginalRaceRunner: (record) async {
-                int position = 0;
-                for (final item in _duplicateRaceRunners!) {
-                  if (item == record) {
-                    break;
-                  }
-                  if (item.runner.bibNumber == record.runner.bibNumber) {
-                    position++;
-                  }
-                }
-                setState(() {
-                  for (int i = 0; i < _raceRunners.length; i++) {
-                    final item = _raceRunners[i];
-                    if (item is RaceRunner &&
-                        item.runner.bibNumber == record.runner.bibNumber) {
-                      // Convert other RaceRunners with same bib to unresolved integers
-                      _raceRunners[i] = int.parse(item.runner.bibNumber!);
-                    } else if (item is int &&
-                        item.toString() == record.runner.bibNumber) {
-                      if (position == 0) {
-                        _raceRunners[i] = record;
-                      } else {
-                        position--;
-                      }
-                    }
-                  }
-                });
-                await _getErrorRaceRunners();
-              },
             ),
           );
 
           if (updatedRaceRunner != null) {
-            // Compute the index outside setState so the async refresh runs after the sync state update.
-            int index = -1;
-            if (_duplicateRaceRunners!.contains(raceRunner)) {
-              index = _raceRunners.indexWhere(
-                  (r) => r is int && r.toString() == raceRunner.runner.bibNumber);
-            } else {
-              final conflictBib =
-                  int.tryParse(raceRunner.runner.bibNumber!) ??
-                      raceRunner.runner.bibNumber;
-              index = _raceRunners.indexWhere((r) => r == conflictBib);
-            }
+            setState(() {
+              // Handle both unknown bib conflicts (integers) and duplicate bib conflicts (RaceRunner objects)
+              int index = -1;
 
-            if (index != -1) {
-              setState(() => _raceRunners[index] = updatedRaceRunner);
-              _getErrorRaceRunners();
-            }
+              if (_duplicateRaceRunners!.contains(raceRunner)) {
+                // This is a duplicate bib conflict - find the RaceRunner object in the list
+                // For duplicates, find any RaceRunner with the same bib number (since we're replacing the entire duplicate)
+                // Note: This finds the first RaceRunner with this bib number - there may be multiple duplicates
+                index = _raceRunners.indexWhere((r) =>
+                    r is RaceRunner &&
+                    r.runner.bibNumber == raceRunner.runner.bibNumber);
+              } else {
+                // This is an unknown bib conflict - find the integer in the list
+                final conflictBib =
+                    int.tryParse(raceRunner.runner.bibNumber!) ??
+                        raceRunner.runner.bibNumber;
+                index = _raceRunners.indexWhere((r) => r == conflictBib);
+              }
+
+              if (index != -1) {
+                _raceRunners[index] = updatedRaceRunner;
+                _getErrorRaceRunners();
+              } else {}
+            });
           }
         },
         borderRadius: BorderRadius.circular(12),
@@ -296,21 +246,33 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
           padding: const EdgeInsets.all(16.0),
           child: Row(
             children: [
-              if (_duplicateRaceRunners!.contains(raceRunner)) ...[
-                Text(
-                  '${_duplicateBibNumberPlaces![index]}.',
-                  style: AppTypography.bodyRegular.copyWith(
-                    color: AppColors.mediumColor,
+              Hero(
+                tag: 'bib-${raceRunner.runner.bibNumber}',
+                child: Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: ColorUtils.withOpacity(AppColors.primaryColor, 0.12),
+                    borderRadius: BorderRadius.circular(23),
+                    boxShadow: [
+                      BoxShadow(
+                        color:
+                            ColorUtils.withOpacity(AppColors.primaryColor, 0.1),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              Text(
-                '#${raceRunner.runner.bibNumber}',
-                style: TextStyle(
-                  color: AppColors.primaryColor,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
+                  child: Center(
+                    child: Text(
+                      '#${raceRunner.runner.bibNumber}',
+                      style: TextStyle(
+                        color: AppColors.primaryColor,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 16),
@@ -318,15 +280,6 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (_duplicateRaceRunners!.contains(raceRunner)) ...[
-                      Text(
-                        '${raceRunner.runner.name!}.',
-                        style: AppTypography.bodyRegular.copyWith(
-                          color: AppColors.mediumColor,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
                     Text(
                       _duplicateRaceRunners!.contains(raceRunner)
                           ? 'Duplicate Bib Number'

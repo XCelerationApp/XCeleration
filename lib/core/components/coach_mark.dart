@@ -1,9 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_portal/flutter_portal.dart';
-import '../theme/app_border_radius.dart';
-import '../theme/app_colors.dart';
-import '../theme/app_opacity.dart';
-import '../theme/app_spacing.dart';
 import '../services/tutorial_manager.dart';
 
 /// Configuration for a coach mark tooltip
@@ -29,10 +25,10 @@ class CoachMarkConfig {
     this.icon,
     this.type = CoachMarkType.targeted,
     this.width = 250,
-    this.padding = const EdgeInsets.all(AppSpacing.lg),
-    this.backgroundColor = AppColors.statusPreRace,
+    this.padding = const EdgeInsets.all(16),
+    this.backgroundColor = const Color(0xFF2196F3),
     this.textColor = Colors.white,
-    this.arrowSize = AppSpacing.md,
+    this.arrowSize = 12,
     this.elevation = 8,
   });
 }
@@ -190,24 +186,20 @@ class _CoachMarkState extends State<CoachMark> {
     }
   }
 
-  // Named constant for the horizontal edge inset used to position the arrow
-  // relative to the target widget's edge when aligned left or right.
-  static const double _arrowEdgeInset = 30.0;
-
   Offset _getOffset() {
     if (widget.config.type == CoachMarkType.general) {
       return Offset.zero;
     }
 
     final double xOffset = widget.config.alignmentX == AlignmentX.left
-        ? _arrowEdgeInset + widget.config.arrowSize
+        ? 30 + widget.config.arrowSize
         : (widget.config.alignmentX == AlignmentX.right
-            ? -(_arrowEdgeInset + widget.config.arrowSize)
+            ? -(30 + widget.config.arrowSize)
             : 0);
 
     final double yOffset = widget.config.alignmentY == AlignmentY.top
-        ? -AppSpacing.sm
-        : (widget.config.alignmentY == AlignmentY.bottom ? AppSpacing.sm : 0);
+        ? -8
+        : (widget.config.alignmentY == AlignmentY.bottom ? 8 : 0);
 
     return Offset(xOffset, yOffset);
   }
@@ -229,7 +221,7 @@ class _CoachMarkState extends State<CoachMark> {
             padding: widget.config.padding,
             decoration: BoxDecoration(
               color: widget.config.backgroundColor,
-              borderRadius: BorderRadius.circular(AppBorderRadius.md),
+              borderRadius: BorderRadius.circular(12),
               // boxShadow: [
               //   BoxShadow(
               //     color: Colors.black.withOpacity(0.2),
@@ -247,7 +239,7 @@ class _CoachMarkState extends State<CoachMark> {
                     color: widget.config.textColor,
                     size: 24,
                   ),
-                  const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: 12),
                 ],
                 Text(
                   widget.config.title,
@@ -260,12 +252,12 @@ class _CoachMarkState extends State<CoachMark> {
                   textAlign: TextAlign.center,
                 ),
                 if (widget.config.description != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
+                  const SizedBox(height: 8),
                   Text(
                     widget.config.description!,
                     style: TextStyle(
                       color: widget.config.textColor
-                          .withValues(alpha: AppOpacity.glass),
+                          .withAlpha((0.9 * 255).round()),
                       fontSize: 12,
                       height: 1.4,
                     ),
@@ -288,9 +280,6 @@ class _CoachMarkState extends State<CoachMark> {
   }
 }
 
-// Named constant matching _CoachMarkState._arrowEdgeInset for arrow positioning.
-const double _arrowEdgeInset = 30.0;
-
 Widget buildArrow(double arrowSize, double width, AlignmentX alignmentX,
     AlignmentY alignmentY, Color backgroundColor) {
   return SizedBox(
@@ -300,8 +289,8 @@ Widget buildArrow(double arrowSize, double width, AlignmentX alignmentX,
       alignment: Alignment.center,
       children: [
         Positioned(
-          right: alignmentX == AlignmentX.left ? _arrowEdgeInset : null,
-          left: alignmentX == AlignmentX.right ? _arrowEdgeInset : null,
+          right: alignmentX == AlignmentX.left ? 30 : null,
+          left: alignmentX == AlignmentX.right ? 30 : null,
           child: CustomPaint(
             size: Size(arrowSize * 2, arrowSize),
             painter: ArrowPainter(

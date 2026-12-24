@@ -1,74 +1,42 @@
+import 'package:flutter/material.dart';
 // import 'package:xceleration/coach/merge_conflicts/model/timing_data.dart';
-import 'package:xceleration/core/app_error.dart';
-import 'package:xceleration/core/result.dart';
 import 'package:xceleration/core/utils/logger.dart';
 import 'package:xceleration/shared/models/timing_records/bib_datum.dart';
 import 'package:xceleration/shared/models/timing_records/timing_datum.dart';
 import 'enums.dart';
-import 'dart:convert';
-import 'dart:io';
-import 'dart:typed_data';
-
-/// Decodes and decompresses a gzip+base64 encoded string
-String decodeAndDecompress(String input) {
-  final Uint8List compressed = base64Decode(input);
-  final decompressed = gzip.decode(compressed);
-  return utf8.decode(decompressed);
-}
+import '../components/dialog_utils.dart';
 
 class BibDecodeUtils {
   /// Decodes encoded runner data
-  static Future<Result<List<BibDatum>>> decodeEncodedRunners(
-      String encodedBibData) async {
+  static Future<List<BibDatum>?> decodeEncodedRunners(
+      String encodedBibData, BuildContext context) async {
     try {
-      // Try to detect if data is already decompressed (raw JSON)
-      String decompressed;
-      try {
-        // First, try to parse as JSON directly (raw format)
-        jsonDecode(encodedBibData);
-        decompressed = encodedBibData;
-      } catch (_) {
-        // If that fails, assume it's compressed and decode it
-        decompressed = decodeAndDecompress(encodedBibData);
-      }
-
-      // Parse compact JSON format
-      final dynamic parsed = jsonDecode(decompressed);
-      if (parsed is! Map<String, dynamic>) {
-        throw FormatException('Invalid bib data format');
-      }
-
-      final List<dynamic> teamsList = (parsed['teams'] as List?) ?? const [];
-      final List<dynamic> rows = (parsed['r'] as List?) ?? const [];
-      final List<String> teams =
-          teamsList.map((e) => e?.toString() ?? '').toList();
-
-      final List<BibDatum> bibs = [];
-      for (final row in rows) {
-        if (row is List && row.length >= 4) {
-          final String bib = row[0]?.toString() ?? '';
-          final String name = row[1]?.toString() ?? '';
-          final int? tIdx = row[2] is num ? (row[2] as num).toInt() : null;
-          final String grade = row[3]?.toString() ?? '';
-          final String? teamAbbrev =
-              (tIdx != null && tIdx >= 0 && tIdx < teams.length)
-                  ? (teams[tIdx].isNotEmpty ? teams[tIdx] : null)
-                  : null;
-          bibs.add(BibDatum(
-            bib: bib,
-            name: name.isNotEmpty ? name : null,
-            teamAbbreviation: teamAbbrev,
-            grade: grade.isNotEmpty ? grade : null,
-          ));
+      // Parallelize the decoding operations
+      final futures = encodedBibData.split(' ').map((encodedBibDatum) async {
+        encodedBibDatum = encodedBibDatum.trim();
+        if (encodedBibDatum.isEmpty) {
+          return null;
         }
-      }
-      return Success(bibs);
+        try {
+          return BibDatum.fromEncodedString(encodedBibDatum);
+        } catch (e) {
+          Logger.d('Error processing bib data: $e');
+          return null;
+        }
+      });
+
+      final results = await Future.wait(futures);
+      return results
+          .where((result) => result != null)
+          .cast<BibDatum>()
+          .toList();
     } catch (e) {
-      Logger.e('[BibDecodeUtils.decodeEncodedRunners] $e');
-      return Failure(AppError(
-        userMessage: 'Could not read bib data. Please try again.',
-        originalException: e,
-      ));
+      Logger.e('Error processing data: $e');
+      if (context.mounted) {
+        DialogUtils.showErrorDialog(context,
+            message: 'Error processing data: $e');
+      }
+      return null;
     }
   }
 }
@@ -85,38 +53,14 @@ class ConflictInfo {
 class TimingDecodeUtils {
   /// Decodes a string of race times into TimingData
   static Future<List<TimingDatum>> decodeEncodedTimingData(
-      String encodedTimingData,
-      {bool isFromDatabase = false}) async {
+      String encodedTimingData) async {
     if (encodedTimingData.isEmpty) {
       return [];
     }
 
-    String decompressed;
-    if (isFromDatabase) {
-      decompressed = encodedTimingData;
-    } else {
-      // Try to detect if data is already decompressed (raw format)
-      // Raw timing data typically contains commas and colons (time format)
-      // Base64 data doesn't contain colons
-      if (encodedTimingData.contains(':') ||
-          (encodedTimingData.contains(',') &&
-              !encodedTimingData.contains('+'))) {
-        // Likely raw format
-        decompressed = encodedTimingData;
-      } else {
-        // Likely compressed format
-        try {
-          decompressed = decodeAndDecompress(encodedTimingData);
-        } catch (e) {
-          // If decompression fails, assume it's already raw
-          Logger.d('Failed to decompress, assuming raw format: $e');
-          decompressed = encodedTimingData;
-        }
-      }
-    }
-
     // Parallelize the decoding operations
-    final futures = decompressed.split(',').map((encodedTimingDatum) async {
+    final futures =
+        encodedTimingData.split(',').map((encodedTimingDatum) async {
       encodedTimingDatum = encodedTimingDatum.trim();
       if (encodedTimingDatum.isEmpty) {
         return null;

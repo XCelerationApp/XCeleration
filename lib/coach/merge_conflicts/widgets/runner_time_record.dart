@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import '../../../core/components/dialog_utils.dart';
 import '../../../core/utils/enums.dart';
 import '../controller/merge_conflicts_controller.dart';
-import 'package:xceleration/coach/merge_conflicts/models/ui_chunk.dart';
-import 'package:xceleration/coach/merge_conflicts/models/ui_record.dart';
+import 'package:xceleration/coach/merge_conflicts/utils/timing_data_converter.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/color_utils.dart';
 import 'runner_info_widgets.dart';
@@ -27,12 +25,12 @@ class RunnerTimeRecord extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final raceRunner = record.runner;
+    final time = record.time;
     final place = record.place;
-    final isResolved = !chunk.hasConflict ||
-        chunk.conflict.type == ConflictType.confirmRunner;
+    final hasConflict = chunk.conflict.type != ConflictType.confirmRunner;
 
     final Color conflictColor =
-        isResolved ? Colors.green : AppColors.primaryColor;
+        hasConflict ? AppColors.primaryColor : Colors.green;
     final Color bgColor = ColorUtils.withOpacity(conflictColor, 0.05);
     final Color borderColor = ColorUtils.withOpacity(conflictColor, 0.5);
 
@@ -57,8 +55,8 @@ class RunnerTimeRecord extends StatelessWidget {
                     bottomLeft: Radius.circular(10),
                   ),
                 ),
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -88,55 +86,43 @@ class RunnerTimeRecord extends StatelessWidget {
                   ),
                 ),
                 padding: const EdgeInsets.symmetric(
-                    horizontal: 14),
+                    horizontal: 14), // Remove vertical padding
                 child: SizedBox.expand(
-                  child: (chunk.conflict.type == ConflictType.extraTime
-                      ? ExtraTimeCell(
-                          time: record.time,
-                          onRemoveExtraTime: () async {
-                            final confirmed = await DialogUtils
-                                .showConfirmationDialog(
-                              context,
-                              title: 'Confirm Deletion',
-                              content:
-                                  'Are you sure you want to delete the time ${record.time}?',
-                            );
-                            if (confirmed) {
-                              controller.removeExtraTimeRecord(
-                                  chunk.chunkId, chunkIndex);
-                            }
-                          },
-                        )
-                      : Builder(
-                          builder: (context) {
-                            final shouldAutofocus =
-                                chunk.lastInsertedIndex == chunkIndex;
-                            if (shouldAutofocus) {
-                              chunk.lastInsertedIndex = null;
-                            }
-                            return MissingTimeCell(
-                              controller: record.timeController,
-                              time: record.time,
-                              onSubmitted: (newValue) =>
-                                  controller.submitMissingTimeRecord(
-                                      chunk.chunkId, chunkIndex, newValue),
-                              onChanged: (newValue) =>
-                                  controller.updateMissingTimeRecord(
-                                      chunk.chunkId, chunkIndex, newValue),
-                              onAddTime: (chunk.conflict.type ==
-                                          ConflictType.missingTime &&
-                                      chunk.shouldShowPlusButton(chunkIndex))
-                                  ? () => controller.insertTbdAt(
-                                      chunk.chunkId, chunkIndex)
-                                  : null,
-                              validationError:
-                                  chunk.validateTimeOrder(chunkIndex),
-                              autofocus: shouldAutofocus,
-                              isOriginallyTBD: record.isOriginallyTBD,
-                              record: record,
-                            );
-                          },
-                        )),
+                  child: hasConflict
+                      ? (chunk.conflict.type == ConflictType.extraTime
+                          ? ExtraTimeCell(
+                              time: time,
+                              onRemoveExtraTime: () =>
+                                  chunk.onRemoveExtraTime(chunkIndex),
+                            )
+                          : Builder(
+                              builder: (context) {
+                                final shouldAutofocus =
+                                    chunk.lastInsertedIndex == chunkIndex;
+                                if (shouldAutofocus) {
+                                  // Clear the last inserted index after it's been used
+                                  chunk.lastInsertedIndex = null;
+                                }
+                                return MissingTimeCell(
+                                  controller: record.timeController,
+                                  time: time,
+                                  onSubmitted: (newValue) =>
+                                      chunk.onMissingTimeSubmitted(
+                                          context, chunkIndex, newValue),
+                                  onChanged: (newValue) =>
+                                      chunk.onMissingTimeChanged(
+                                          context, chunkIndex, newValue),
+                                  onAddTime:
+                                      chunk.shouldShowPlusButton(chunkIndex)
+                                          ? () => chunk.insertTimeAt(chunkIndex)
+                                          : null,
+                                  validationError:
+                                      chunk.validateTimeOrder(chunkIndex),
+                                  autofocus: shouldAutofocus,
+                                );
+                              },
+                            ))
+                      : ConfirmedRunnerTimeCell(time: time),
                 ),
               ),
             ),

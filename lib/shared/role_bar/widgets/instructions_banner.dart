@@ -82,7 +82,7 @@ class InstructionsBanner extends StatelessWidget {
       case Role.coach:
         return 'You create and manage the races. You will oversee your assistants and will compile and share the race results.';
       case Role.spectator:
-        return 'As a spectator, you can connect with a nearby coach to load races and view the results.';
+        return 'You can view the race results and see the runners as they finish.';
     }
   }
 }

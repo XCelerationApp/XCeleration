@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../core/components/button_components.dart';
 
@@ -65,10 +64,10 @@ class _ShareActionButtonState extends State<ShareActionButton>
                   iconSize: 18,
                   onPressed: () {
                     if (widget.onPressed != null) {
-                      widget.onPressed!();
-                      unawaited(_controller
-                          .forward()
-                          .then((_) => _controller.reverse()));
+                      _controller.forward().then((_) {
+                        _controller.reverse();
+                        widget.onPressed!();
+                      });
                     }
                   },
                 )
@@ -82,10 +81,10 @@ class _ShareActionButtonState extends State<ShareActionButton>
                   iconSize: 18,
                   onPressed: () {
                     if (widget.onPressed != null) {
-                      widget.onPressed!();
-                      unawaited(_controller
-                          .forward()
-                          .then((_) => _controller.reverse()));
+                      _controller.forward().then((_) {
+                        _controller.reverse();
+                        widget.onPressed!();
+                      });
                     }
                   },
                 ),

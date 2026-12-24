@@ -79,8 +79,8 @@ Future<dynamic> sheet(
     bool showHeader = true,
     bool takeUpScreen = false,
     bool useRootNavigator = false,
-    bool useBottomPadding = true,
-    double horizontalPadding = 24}) async {
+    bool useBottomPadding = true}) async {
+
   // Ensure no underlying input keeps focus when presenting the sheet
   FocusManager.instance.primaryFocus?.unfocus();
   final result = await showModalBottomSheet(
@@ -103,8 +103,8 @@ Future<dynamic> sheet(
       child: Padding(
         padding: EdgeInsets.only(
           top: 8,
-          left: horizontalPadding,
-          right: horizontalPadding,
+          left: 24,
+          right: 24,
           bottom: (useBottomPadding
                   ? MediaQuery.of(context).viewInsets.bottom
                   : 0) +

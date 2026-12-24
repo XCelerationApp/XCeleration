@@ -1,74 +1,20 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_animations.dart';
-import '../../../core/theme/app_border_radius.dart';
+import 'package:xceleration/shared/models/database/race_runner.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_opacity.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/typography.dart';
-import 'list_titles.dart';
-import '../../../shared/models/database/race_runner.dart';
 import '../../../shared/models/database/team.dart';
 import '../controller/runners_management_controller.dart';
 import 'runner_list_item.dart';
+import 'add_runner_button.dart';
+import 'package:xceleration/core/utils/color_utils.dart';
 import 'team_header_tile.dart';
 
-class RunnersList extends StatefulWidget {
-  const RunnersList({super.key, required this.controller});
-
+class RunnersList extends StatelessWidget {
   final RunnersManagementController controller;
-
-  @override
-  State<RunnersList> createState() => _RunnersListState();
-}
-
-class _RunnersListState extends State<RunnersList> {
-  // teamId → expanded; default true (all sections start open)
-  final Map<int, bool> _expanded = {};
-  Future<Map<Team, List<RaceRunner>>>? _filteredFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onControllerChanged);
-    _filteredFuture = widget.controller.masterRace.filteredSearchResults;
-  }
-
-  @override
-  void didUpdateWidget(RunnersList oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-      setState(() {
-        _filteredFuture = widget.controller.masterRace.filteredSearchResults;
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    super.dispose();
-  }
-
-  void _onControllerChanged() {
-    setState(() {
-      _filteredFuture = widget.controller.masterRace.filteredSearchResults;
-    });
-  }
-
-  bool _isExpanded(Team team) =>
-      _expanded[team.teamId] ?? true;
-
-  void _toggleExpanded(Team team) {
-    setState(() {
-      _expanded[team.teamId ?? -1] = !_isExpanded(team);
-    });
-  }
+  const RunnersList({super.key, required this.controller});
 
   @override
   Widget build(BuildContext context) {
-    if (widget.controller.isLoading) {
+    if (controller.isLoading) {
       return Center(
         child: CircularProgressIndicator(
           valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryColor),
@@ -77,232 +23,108 @@ class _RunnersListState extends State<RunnersList> {
     }
 
     return FutureBuilder<Map<Team, List<RaceRunner>>>(
-      future: _filteredFuture,
+      future: controller.masterRace.filteredSearchResults,
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
           return Center(
             child: CircularProgressIndicator(
-              valueColor:
-                  AlwaysStoppedAnimation<Color>(AppColors.primaryColor),
+              valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryColor),
             ),
           );
         }
 
-        final teamMap = snapshot.data!;
+        final teamToRaceRunnersMap = snapshot.data!;
 
-        if (teamMap.isEmpty) {
-          return _EmptyState(controller: widget.controller);
+        if (teamToRaceRunnersMap.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.max,
+              children: [
+                Icon(
+                  Icons.person_off_outlined,
+                  size: 48,
+                  color: ColorUtils.withOpacity(AppColors.mediumColor, 0.6),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  controller.searchController.text.isEmpty
+                      ? 'No Teams or Runners Added'
+                      : 'No teams or runners found',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.mediumColor,
+                  ),
+                ),
+                if (controller.searchController.text.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Try adjusting your search',
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: ColorUtils.withOpacity(AppColors.mediumColor, 0.7),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
         }
 
-        return _buildList(context, teamMap);
+        return _buildRunnersList(context, teamToRaceRunnersMap);
       },
     );
   }
 
-  Widget _buildList(
-    BuildContext context,
-    Map<Team, List<RaceRunner>> teamMap,
-  ) {
-    final teams = teamMap.keys.toList()
-      ..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
+  Widget _buildRunnersList(
+      BuildContext context, Map<Team, List<RaceRunner>> teamToRaceRunnersMap) {
+    // Show all teams, including those with no runners
+    final teams = teamToRaceRunnersMap.keys.toList();
+    teams.sort((a, b) => a.name!.compareTo(b.name!));
 
-    return ListView.builder(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      itemCount: teams.length,
-      itemBuilder: (context, index) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      child: ListView.builder(
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.only(top: 0, bottom: 8),
+        itemCount: teams.length,
+        itemBuilder: (context, index) {
           final team = teams[index];
-          final raceRunners = teamMap[team] ?? [];
-          final expanded = _isExpanded(team);
+          final teamRaceRunners = teamToRaceRunnersMap[team] ?? [];
 
-          return _AnimatedTeamSection(
-            index: index,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: AppColors.mediumColor.withValues(alpha: AppOpacity.faint),
-                  border: Border.all(
-                    color: AppColors.mediumColor.withValues(alpha: AppOpacity.medium),
-                  ),
-                  borderRadius: BorderRadius.circular(AppBorderRadius.md),
+          return AnimatedOpacity(
+            opacity: 1.0,
+            duration: Duration(milliseconds: 300 + (index * 50)),
+            curve: Curves.easeInOut,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Divider(height: 1, thickness: 1, color: Colors.grey),
+                TeamHeaderTile(
+                  team: team,
+                  runnerCount: teamRaceRunners.length,
+                  controller: controller,
+                  isViewMode: controller.isViewMode,
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppBorderRadius.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TeamHeaderTile(
-                        team: team,
-                        runnerCount: raceRunners.length,
-                        controller: widget.controller,
-                        isExpanded: expanded,
-                        onToggleExpand: () => _toggleExpanded(team),
-                        onAddRunner: () =>
-                            widget.controller.showAddRunnerChoiceSheet(
-                          context,
-                          team,
-                        ),
-                        isViewMode: widget.controller.isViewMode,
-                      ),
-                      // Collapsible runner rows with column headers
-                      AnimatedSize(
-                        duration: AppAnimations.standard,
-                        curve: AppAnimations.spring,
-                        child: expanded
-                            ? Column(
-                                  children: [
-                                    if (raceRunners.isNotEmpty) const ListTitles(),
-                                    if (raceRunners.isEmpty)
-                                      _EmptyTeamState(
-                                        isViewMode: widget.controller.isViewMode,
-                                      )
-                                    else
-                                      ListView.builder(
-                                        shrinkWrap: true,
-                                        physics: const NeverScrollableScrollPhysics(),
-                                        itemCount: raceRunners.length,
-                                        itemBuilder: (context, i) {
-                                          final raceRunner = raceRunners[i];
-                                          return RunnerListItem(
-                                            key: ValueKey(raceRunner.runner.bibNumber),
-                                            runner: raceRunner.runner,
-                                            team: team,
-                                            controller: widget.controller,
-                                            onAction: (action) =>
-                                                widget.controller.handleRaceRunnerAction(
-                                              context,
-                                              action,
-                                              raceRunner,
-                                            ),
-                                            isViewMode: widget.controller.isViewMode,
-                                          );
-                                        },
-                                      ),
-                                  ],
-                                )
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ),
+                ...teamRaceRunners.map((raceRunner) {
+                  final runner = raceRunner.runner;
+                  return RunnerListItem(
+                    runner: runner,
+                    team: team,
+                    controller: controller,
+                    onAction: (action) => controller.handleRaceRunnerAction(
+                        context, action, raceRunner),
+                    isViewMode: controller.isViewMode,
+                  );
+                }),
+                AddRunnerButton(
+                  team: team,
+                  controller: controller,
                 ),
-              ),
+              ],
             ),
           );
-      },
-    );
-  }
-}
-
-/// Staggered fade-in wrapper for each team section.
-class _AnimatedTeamSection extends StatefulWidget {
-  const _AnimatedTeamSection({required this.index, required this.child});
-
-  final int index;
-  final Widget child;
-
-  @override
-  State<_AnimatedTeamSection> createState() => _AnimatedTeamSectionState();
-}
-
-class _AnimatedTeamSectionState extends State<_AnimatedTeamSection>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _opacity;
-
-  @override
-  void initState() {
-    super.initState();
-    final staggerMs = widget.index * 40;
-    final totalMs = staggerMs + AppAnimations.reveal.inMilliseconds;
-    _controller = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: totalMs),
-    );
-    _opacity = CurvedAnimation(
-      parent: _controller,
-      curve: Interval(
-        staggerMs / totalMs,
-        1.0,
-        curve: AppAnimations.enter,
-      ),
-    );
-    _controller.forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _opacity,
-      child: widget.child,
-    );
-  }
-}
-
-class _EmptyTeamState extends StatelessWidget {
-  const _EmptyTeamState({required this.isViewMode});
-
-  final bool isViewMode;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Text(
-        isViewMode
-            ? 'No runners on this team'
-            : 'No runners — tap "+ Runner" to add',
-        style: AppTypography.caption.copyWith(
-          color: AppColors.mediumColor,
-          fontStyle: FontStyle.italic,
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.controller});
-
-  final RunnersManagementController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasSearch = controller.searchController.text.isNotEmpty;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.person_off_outlined,
-            size: 48,
-            color: AppColors.mediumColor.withValues(alpha: 0.6),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Text(
-            hasSearch
-                ? 'No teams or runners found'
-                : 'No Teams or Runners Added',
-            style: AppTypography.titleSemibold.copyWith(
-              color: AppColors.mediumColor,
-            ),
-          ),
-          if (hasSearch) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'Try adjusting your search',
-              style: AppTypography.bodyRegular.copyWith(
-                color: AppColors.mediumColor,
-              ),
-            ),
-          ],
-        ],
+        },
       ),
     );
   }

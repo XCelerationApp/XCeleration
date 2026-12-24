@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:xceleration/core/components/textfield_utils.dart';
 import '../controller/race_screen_controller.dart';
-import '../controller/race_form_state.dart';
 
 class RaceDistanceField extends StatelessWidget {
-  final RaceScreenController controller;
+  final RaceController controller;
+  final StateSetter setSheetState;
   final ValueChanged<String>? onChanged;
 
   const RaceDistanceField({
     required this.controller,
+    required this.setSheetState,
     this.onChanged,
     super.key,
   });
@@ -23,15 +24,15 @@ class RaceDistanceField extends StatelessWidget {
             flex: 2,
             child: buildTextField(
               context: context,
-              controller: controller.form.distanceController,
+              controller: controller.distanceController,
               hint: '0.0',
-              error: controller.form.errorFor(RaceField.distance),
+              error: controller.distanceError,
+              setSheetState: setSheetState,
               onChanged: (value) {
-                controller
-                    .validateDistance(controller.form.distanceController.text);
+                controller.validateDistance(
+                    controller.distanceController.text, setSheetState);
                 // Only trigger autosave when we have valid input
-                if (value.isNotEmpty &&
-                    controller.form.errorFor(RaceField.distance) == null) {
+                if (value.isNotEmpty && controller.distanceError == null) {
                   if (onChanged != null) onChanged!(value);
                 }
               },
@@ -41,12 +42,14 @@ class RaceDistanceField extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             flex: 1,
-            child: AppDropdownField(
-              controller: controller.form.unitController,
+            child: buildDropdown(
+              controller: controller.unitController,
               hint: 'mi',
+              error: null,
+              setSheetState: setSheetState,
               items: ['mi', 'km'],
               onChanged: (value) {
-                controller.form.unitController.text = value;
+                controller.unitController.text = value;
                 if (onChanged != null) onChanged!(value);
               },
             ),

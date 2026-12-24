@@ -3,10 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:xceleration/core/components/dialog_utils.dart';
 
 class Logger {
-  static bool silent = false;
-
   static void d(String message) {
-    if (kDebugMode && !silent) {
+    if (kDebugMode) {
       debugPrint(message);
     }
   }

@@ -1,16 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:xceleration/core/components/textfield_utils.dart';
-import '../../../core/theme/app_border_radius.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_opacity.dart';
-import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/typography.dart';
+import '../../../core/theme/app_colors.dart';
+import 'package:xceleration/core/utils/color_utils.dart';
 import '../controller/race_screen_controller.dart';
-import '../controller/race_form_state.dart';
 
 class InlineEditableField extends StatelessWidget {
-  final RaceScreenController controller;
-  final RaceField field;
+  final RaceController controller;
+  final String fieldName;
   final String label;
   final IconData icon;
   final TextEditingController textController;
@@ -24,7 +21,7 @@ class InlineEditableField extends StatelessWidget {
   const InlineEditableField({
     super.key,
     required this.controller,
-    required this.field,
+    required this.fieldName,
     required this.label,
     required this.icon,
     required this.textController,
@@ -44,12 +41,11 @@ class InlineEditableField extends StatelessWidget {
         displayValue == '0 ';
 
     return Container(
-      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+      margin: const EdgeInsets.only(bottom: 16),
       child: Builder(
         builder: (context) {
           // Simple synchronous check - no async needed
-          final isEditable = controller.form
-              .shouldShowAsEditable(field, controller.race, controller.canEdit);
+          final isEditable = controller.shouldShowAsEditable(fieldName);
 
           return isEditable
               ? _buildEditableMode(context)
@@ -65,14 +61,14 @@ class InlineEditableField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Container(
-          padding: const EdgeInsets.all(AppSpacing.md),
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: AppColors.primaryColor.withValues(alpha: AppOpacity.light),
-            borderRadius: BorderRadius.circular(AppBorderRadius.md),
+            color: ColorUtils.withOpacity(AppColors.primaryColor, 0.1),
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Icon(icon, color: AppColors.primaryColor, size: 22),
         ),
-        const SizedBox(width: AppSpacing.lg),
+        const SizedBox(width: 16),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -83,7 +79,7 @@ class InlineEditableField extends StatelessWidget {
                   color: AppColors.darkColor,
                 ),
               ),
-              const SizedBox(height: AppSpacing.xs),
+              const SizedBox(height: 4),
               Text(
                 isEmpty ? 'Not set' : displayValue,
                 style: AppTypography.bodySemibold.copyWith(
@@ -101,12 +97,12 @@ class InlineEditableField extends StatelessWidget {
             if (canEdit) {
               return Row(
                 children: [
-                  const SizedBox(width: AppSpacing.sm),
+                  const SizedBox(width: 8),
                   InkWell(
-                    onTap: () => controller.form.startEditing(field),
-                    borderRadius: BorderRadius.circular(AppBorderRadius.sm),
+                    onTap: () => controller.startEditingField(fieldName),
+                    borderRadius: BorderRadius.circular(8),
                     child: Container(
-                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      padding: const EdgeInsets.all(8),
                       child: Icon(
                         Icons.edit,
                         color: AppColors.primaryColor,
@@ -131,14 +127,14 @@ class InlineEditableField extends StatelessWidget {
         Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.primaryColor.withValues(alpha: AppOpacity.light),
-                borderRadius: BorderRadius.circular(AppBorderRadius.md),
+                color: ColorUtils.withOpacity(AppColors.primaryColor, 0.1),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(icon, color: AppColors.primaryColor, size: 22),
             ),
-            const SizedBox(width: AppSpacing.lg),
+            const SizedBox(width: 16),
             Expanded(
               child: Text(
                 label,
@@ -149,13 +145,13 @@ class InlineEditableField extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: 12),
         customEditWidget ??
             Focus(
               onFocusChange: (hasFocus) {
                 if (!hasFocus) {
                   // Handle focus loss with potential autosave
-                  controller.handleFieldFocusLoss(context, field);
+                  controller.handleFieldFocusLoss(context, fieldName);
                 }
               },
               child: buildTextField(
@@ -165,7 +161,9 @@ class InlineEditableField extends StatelessWidget {
                 error: error,
                 keyboardType: keyboardType,
                 suffixIcon: suffixIcon as IconButton?,
-                onChanged: (value) => controller.trackFieldChange(field),
+                setSheetState: (fn) =>
+                    fn(), // No-op since we don't use sheet state
+                onChanged: (value) => controller.trackFieldChange(fieldName),
               ),
             ),
       ],

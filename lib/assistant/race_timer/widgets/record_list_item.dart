@@ -3,11 +3,11 @@ import '../../../core/theme/typography.dart';
 import '../../../core/utils/enums.dart';
 import '../model/ui_record.dart';
 
-class RecordListItem extends StatelessWidget {
+class UIRecordItem extends StatelessWidget {
   final UIRecord uiRecord;
   final int index;
 
-  const RecordListItem({
+  const UIRecordItem({
     super.key,
     required this.uiRecord,
     required this.index,

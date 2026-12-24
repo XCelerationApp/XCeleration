@@ -1,13 +1,8 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
-import '../repositories/i_team_repository.dart';
-import '../services/service_locator.dart';
-import '../theme/app_animations.dart';
-import '../theme/app_border_radius.dart';
+import 'package:xceleration/core/utils/database_helper.dart';
 import '../theme/app_colors.dart';
-import '../theme/app_opacity.dart';
-import '../theme/app_spacing.dart';
 import 'textfield_utils.dart';
 import '../../shared/models/database/master_race.dart';
 import '../../shared/models/database/team.dart';
@@ -41,7 +36,7 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
   void initState() {
     super.initState();
     // Preload ALL team names from the database (not just this race)
-    ServiceLocator.get<ITeamRepository>().getAllTeams().then((teams) {
+    DatabaseHelper.instance.getAllTeams().then((teams) {
       if (!mounted) return;
       setState(() {
         _existingTeamNamesLower =
@@ -128,7 +123,7 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
     // Debounced local uniqueness check using preloaded names
     _nameDebounce?.cancel();
     if (trimmed.isNotEmpty) {
-      _nameDebounce = Timer(AppAnimations.debounce, () {
+      _nameDebounce = Timer(const Duration(milliseconds: 500), () {
         final exists = _existingTeamNamesLower.contains(trimmed.toLowerCase());
         if (!mounted) return;
         if (_teamNameController.text.trim() != trimmed) return;
@@ -207,8 +202,7 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm, vertical: AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -220,13 +214,14 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
               controller: _teamNameController,
               hint: 'Enter team name',
               error: _teamNameError,
+              setSheetState: setState,
               onChanged: (value) {
                 _validateTeamName(value);
                 _generateAbbreviation(value);
               },
             ),
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: 16),
 
           // Abbreviation field
           buildInputRow(
@@ -236,10 +231,11 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
               controller: _abbreviationController,
               hint: 'Team abbreviation',
               error: _abbreviationError,
+              setSheetState: setState,
               onChanged: _validateAbbreviation,
             ),
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: 16),
 
           // Color picker section styled like an input row
           buildInputRow(
@@ -253,11 +249,11 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
                     height: 36,
                     decoration: BoxDecoration(
                       color: _selectedColor,
-                      borderRadius: BorderRadius.circular(AppBorderRadius.sm),
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: Colors.grey.shade300),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: AppOpacity.faint),
+                          color: Colors.black.withValues(alpha: 0.06),
                           blurRadius: 4,
                           offset: const Offset(0, 2),
                         ),
@@ -265,7 +261,7 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.md),
+                const SizedBox(width: 12),
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _showColorPicker,
@@ -274,11 +270,11 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 36),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+                          horizontal: 12, vertical: 8),
                       foregroundColor: AppColors.primaryColor,
                       side: BorderSide(color: AppColors.primaryColor),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(AppBorderRadius.sm),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                     ),
                   ),
@@ -286,7 +282,7 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: 24),
 
           // Create button
           SizedBox(
@@ -296,9 +292,9 @@ class _CreateTeamSheetState extends State<CreateTeamSheet> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primaryColor,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+                padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppBorderRadius.sm),
+                  borderRadius: BorderRadius.circular(8),
                 ),
               ),
               child: _isCreating

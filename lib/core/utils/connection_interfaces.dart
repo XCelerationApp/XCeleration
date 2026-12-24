@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter_nearby_connections/flutter_nearby_connections.dart';
 import 'data_package.dart';
-import 'package:xceleration/core/result.dart';
 
 /// Interface for the protocol layer
 abstract class ProtocolInterface {
@@ -15,10 +14,10 @@ abstract class ProtocolInterface {
   Future<void> handleMessage(Package package, String senderId);
 
   /// Send data to a specific device
-  Future<Result<void>> sendData(String? data, String senderId);
+  Future<void> sendData(String? data, String senderId);
 
   /// Handle data transfer (both sending and receiving)
-  Future<Result<String?>> handleDataTransfer({
+  Future<String?> handleDataTransfer({
     required String deviceId,
     String? dataToSend,
     bool isReceiving = false,
@@ -81,7 +80,7 @@ abstract class NearbyConnectionsInterface {
 /// Interface for device connection management
 abstract class DeviceConnectionServiceInterface {
   /// Initialize the connection service
-  Future<Result<bool>> init();
+  Future<bool> init();
 
   /// Check if the service can still be used (not disposed)
   bool get isActive;
@@ -109,7 +108,7 @@ abstract class DeviceConnectionServiceInterface {
   Future<bool> inviteDevice(Device device);
 
   /// Check if nearby connections functionality works
-  Future<Result<bool>> checkIfNearbyConnectionsWorks(
+  Future<bool> checkIfNearbyConnectionsWorks(
       {Duration timeout = const Duration(seconds: 5)});
 
   /// Dispose the service and release resources

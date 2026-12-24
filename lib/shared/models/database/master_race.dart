@@ -1,19 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/repositories/i_race_repository.dart';
-import 'package:xceleration/core/repositories/i_results_repository.dart';
-import 'package:xceleration/core/repositories/i_runner_repository.dart';
-import 'package:xceleration/core/repositories/i_team_repository.dart';
-import 'package:xceleration/core/result.dart';
-import 'package:xceleration/core/services/service_locator.dart';
 import 'package:xceleration/core/utils/logger.dart';
+import '../../../core/utils/database_helper.dart';
 import '../../services/race_results_service.dart';
 import '../../../coach/race_results/model/team_record.dart';
 import 'base_models.dart';
-import 'i_master_race_resolver.dart';
 
 /// Central orchestrator for all race-related data and operations
 /// Provides lazy loading, caching, and unified API for race management
-class MasterRace with ChangeNotifier implements IMasterRaceResolver {
+class MasterRace with ChangeNotifier {
   static final Map<int, MasterRace> _instances = {};
 
   final int raceId;
@@ -25,11 +19,8 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
   List<Team>? _teams;
   List<RaceResult>? _results;
 
-  // Repository accessors (resolved via ServiceLocator)
-  IRaceRepository get _raceRepo => ServiceLocator.get<IRaceRepository>();
-  IRunnerRepository get _runnerRepo => ServiceLocator.get<IRunnerRepository>();
-  ITeamRepository get _teamRepo => ServiceLocator.get<ITeamRepository>();
-  IResultsRepository get _resultsRepo => ServiceLocator.get<IResultsRepository>();
+  // Database helper
+  final DatabaseHelper db = DatabaseHelper.instance;
 
   // Participation mapping (cached for performance)
   Map<Team, List<RaceRunner>>? _teamRaceRunnersMap; // team -> [runners]
@@ -47,9 +38,11 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
     return _instances.putIfAbsent(raceId, () => MasterRace._(raceId));
   }
 
-  /// Clear the instance cache (useful for testing or when race is deleted).
-  /// No-op if the instance does not exist.
+  /// Clear the instance cache (useful for testing or when race is deleted)
   static void clearInstance(int raceId) {
+    if (!_instances.containsKey(raceId)) {
+      throw Exception('MasterRace instance for race $raceId not found');
+    }
     _instances.remove(raceId);
   }
 
@@ -65,7 +58,7 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
   /// Get race information (lazy loaded)
   Future<Race> get race async {
     if (_race == null) {
-      _race = await _raceRepo.getRace(raceId);
+      _race = await DatabaseHelper.instance.getRace(raceId);
       if (_race == null) {
         throw Exception('Race with ID $raceId not found');
       }
@@ -83,7 +76,6 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
   }
 
   /// Get all race runners (lazy loaded)
-  @override
   Future<List<RaceRunner>> get raceRunners async {
     if (_raceRunners == null) {
       await _loadRaceRunners();
@@ -92,7 +84,6 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
   }
 
   /// Get all teams in the race (lazy loaded)
-  @override
   Future<List<Team>> get teams async {
     if (_teams == null) {
       await _loadTeams();
@@ -129,7 +120,6 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
     return _teamRaceRunnersMap!;
   }
 
-  @override
   Future<Map<Team, List<RaceRunner>>> get filteredSearchResults async {
     if (_filteredSearchResults == null) {
       return await teamtoRaceRunnersMap;
@@ -160,12 +150,12 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
     // Initialize cache if needed
     _raceParticipantToRaceRunnerMap ??= {};
 
-    final runner = await _runnerRepo.getRunner(raceParticipant.runnerId!);
+    final runner = await db.getRunner(raceParticipant.runnerId!);
     if (runner == null) {
       throw Exception(
           'Runner not found for race participant: ${raceParticipant.runnerId}');
     }
-    final team = await _teamRepo.getTeam(raceParticipant.teamId!);
+    final team = await db.getTeam(raceParticipant.teamId!);
     if (team == null) {
       throw Exception(
           'Team not found for race participant: ${raceParticipant.teamId}');
@@ -191,16 +181,11 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
   Future<List<TeamRecord>> get teamStandings async {
     final resultsList = await results;
 
-    return const RaceResultsService().calculateTeamResults(resultsList);
+    return RaceResultsService.calculateTeamResults(resultsList);
   }
 
   Future<RaceResultsData> get raceResultsData async {
-    final result =
-        await const RaceResultsService().calculateCompleteRaceResults(this);
-    return switch (result) {
-      Success(:final value) => value,
-      Failure(:final error) => throw Exception(error.userMessage),
-    };
+    return RaceResultsService.calculateCompleteRaceResults(this);
   }
 
   // ============================================================================
@@ -208,7 +193,7 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
   // ============================================================================
 
   Future<void> updateRaceParticipant(RaceParticipant raceParticipant) async {
-    await _raceRepo.updateRaceParticipant(raceParticipant);
+    await DatabaseHelper.instance.updateRaceParticipant(raceParticipant);
 
     _raceParticipants = null;
     _raceRunners = null;
@@ -219,34 +204,12 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
     notifyListeners();
   }
 
-  @override
   Future<void> addRaceParticipant(RaceParticipant raceParticipant) async {
     if (raceParticipant.raceId != raceId) {
       throw Exception('Race participant race ID does not match race ID');
     }
 
-    await _raceRepo.addRaceParticipant(raceParticipant);
-
-    _raceParticipants = null;
-    _raceRunners = null;
-    _teamRaceRunnersMap = null;
-    _raceParticipantToRaceRunnerMap = null;
-    _filteredSearchResults = null;
-
-    notifyListeners();
-  }
-
-  /// Add multiple race participants in one operation to avoid notifying
-  /// listeners repeatedly and causing UI flicker during bulk imports.
-  Future<void> addRaceParticipantsBulk(
-      List<RaceParticipant> raceParticipants) async {
-    if (raceParticipants.any((rp) => rp.raceId != raceId)) {
-      throw Exception('One or more race participants have mismatched race IDs');
-    }
-
-    for (final rp in raceParticipants) {
-      await _raceRepo.addRaceParticipant(rp);
-    }
+    await db.addRaceParticipant(raceParticipant);
 
     _raceParticipants = null;
     _raceRunners = null;
@@ -262,7 +225,7 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
       throw Exception('Race participant race ID does not match race ID');
     }
 
-    await _raceRepo.removeRaceParticipant(raceParticipant);
+    await DatabaseHelper.instance.removeRaceParticipant(raceParticipant);
 
     _raceParticipants = null;
     _raceRunners = null;
@@ -278,7 +241,7 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
       throw Exception('Team participant race ID does not match race ID');
     }
 
-    await _raceRepo.addTeamParticipantToRace(teamParticipant);
+    await DatabaseHelper.instance.addTeamParticipantToRace(teamParticipant);
 
     _teams = null;
     _raceParticipants = null;
@@ -295,7 +258,8 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
       throw Exception('Team participant race ID does not match race ID');
     }
 
-    await _raceRepo.removeTeamParticipantFromRace(teamParticipant);
+    await DatabaseHelper.instance
+        .removeTeamParticipantFromRace(teamParticipant);
 
     _teams = null;
     _raceParticipants = null;
@@ -312,7 +276,9 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
     if (race.raceId != raceId) {
       throw Exception('Race ID does not match race ID');
     }
-    await _raceRepo.updateRace(race);
+    await DatabaseHelper.instance.updateRace(
+      race,
+    );
 
     _race = null;
     notifyListeners();
@@ -336,7 +302,7 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
       throw Exception('Race result race ID does not match race ID');
     }
 
-    await _resultsRepo.addRaceResult(result);
+    await db.addRaceResult(result);
     _results = null;
     notifyListeners();
   }
@@ -393,7 +359,6 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
 
   /// Search runners by query (name, bib, team, grade)
   /// Only returns runners whose teams are participating in the race
-  @override
   Future<void> searchRaceRunners(String query,
       [String searchAttribute = 'all']) async {
     Future<void> sortSearchResults() async {
@@ -479,20 +444,9 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
     notifyListeners();
   }
 
-  @override
-  Future<Runner?> getRunnerByBib(String bibNumber) =>
-      _runnerRepo.getRunnerByBib(bibNumber);
-
-  @override
-  Future<int> createRunner(Runner runner) => _runnerRepo.createRunner(runner);
-
-  @override
-  Future<void> addRunnerToTeam(int teamId, int runnerId) =>
-      _runnerRepo.addRunnerToTeam(teamId, runnerId);
-
   /// Get all available teams (from other races) that could be added to this race
   Future<List<Team>> getOtherTeams() async {
-    final allTeams = await _teamRepo.getAllTeams();
+    final allTeams = await DatabaseHelper.instance.getAllTeams();
     final currentTeams = await teams;
     final currentTeamIds = currentTeams.map((t) => t.teamId).toSet();
 
@@ -524,7 +478,8 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
   // ============================================================================
 
   Future<void> _loadRaceParticipants() async {
-    _raceParticipants = await _raceRepo.getRaceParticipants(raceId);
+    _raceParticipants =
+        await DatabaseHelper.instance.getRaceParticipants(raceId);
 
     notifyListeners();
   }
@@ -549,13 +504,13 @@ class MasterRace with ChangeNotifier implements IMasterRaceResolver {
   }
 
   Future<void> _loadTeams() async {
-    _teams = await _raceRepo.getRaceTeams(raceId);
+    _teams = await DatabaseHelper.instance.getRaceTeams(raceId);
 
     notifyListeners();
   }
 
   Future<void> _loadResults() async {
-    final resultsData = await _resultsRepo.getRaceResults(raceId);
+    final resultsData = await DatabaseHelper.instance.getRaceResults(raceId);
     // Store the results directly - they already have all the joined data
     _results = resultsData;
     notifyListeners();

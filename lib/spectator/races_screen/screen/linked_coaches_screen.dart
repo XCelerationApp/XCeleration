@@ -4,12 +4,7 @@ import 'package:xceleration/core/theme/app_colors.dart';
 import 'package:xceleration/core/theme/typography.dart';
 
 class LinkedCoachesScreen extends StatefulWidget {
-  const LinkedCoachesScreen({
-    super.key,
-    required ParentLinkService parentLinkService,
-  }) : _parentLinkService = parentLinkService;
-
-  final ParentLinkService _parentLinkService;
+  const LinkedCoachesScreen({super.key});
 
   @override
   State<LinkedCoachesScreen> createState() => _LinkedCoachesScreenState();
@@ -27,7 +22,8 @@ class _LinkedCoachesScreenState extends State<LinkedCoachesScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final rows = await widget._parentLinkService.listLinkedCoachesWithProfiles();
+    final rows =
+        await ParentLinkService.instance.listLinkedCoachesWithProfiles();
     if (!mounted) return;
     setState(() {
       _coaches = rows;
@@ -36,7 +32,7 @@ class _LinkedCoachesScreenState extends State<LinkedCoachesScreen> {
   }
 
   Future<void> _unlink(String coachUserId) async {
-    await widget._parentLinkService.unlinkCoach(coachUserId);
+    await ParentLinkService.instance.unlinkCoach(coachUserId);
     await _load();
   }
 

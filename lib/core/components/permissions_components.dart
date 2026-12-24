@@ -1,66 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:xceleration/core/components/dialog_utils.dart';
-import 'package:xceleration/core/theme/app_animations.dart';
-import 'package:xceleration/core/theme/app_border_radius.dart';
 import 'package:xceleration/core/theme/app_colors.dart';
-import 'package:xceleration/core/theme/app_opacity.dart';
-import 'package:xceleration/core/theme/app_spacing.dart';
 import 'package:xceleration/core/utils/color_utils.dart';
 import '../services/permissions_service.dart';
 
-/// Consolidates all permission-status-to-UI mappings (color, label, action text)
-/// into one place, eliminating the parallel conditionals that previously appeared
-/// in [_PermissionsDialogState] and [_PermissionRequestButtonState].
-class PermissionStatusData {
-  final Color color;
-  final String label;
-  final String actionLabel;
-
-  const PermissionStatusData({
-    required this.color,
-    required this.label,
-    required this.actionLabel,
-  });
-
-  static PermissionStatusData from(PermissionStatus status) {
-    if (status.isGranted) {
-      return PermissionStatusData(
-          color: AppColors.statusFinished, label: 'Granted', actionLabel: 'Granted');
-    }
-    if (status.isPermanentlyDenied) {
-      return PermissionStatusData(
-          color: AppColors.redColor, label: 'Permanently Denied', actionLabel: 'Settings');
-    }
-    if (status.isDenied) {
-      return PermissionStatusData(
-          color: Colors.orange, label: 'Denied', actionLabel: 'Request');
-    }
-    if (status.isLimited) {
-      return PermissionStatusData(
-          color: Colors.orange, label: 'Limited', actionLabel: 'Request');
-    }
-    if (status.isRestricted) {
-      return PermissionStatusData(
-          color: Colors.grey, label: 'Restricted', actionLabel: 'Request');
-    }
-    return PermissionStatusData(
-        color: Colors.grey, label: 'Unknown', actionLabel: 'Request');
-  }
-}
-
 /// Dialog that shows the current status of all app permissions
 class PermissionsDialog extends StatefulWidget {
-  final PermissionsService permissionsService;
-
-  const PermissionsDialog({super.key, required this.permissionsService});
+  const PermissionsDialog({super.key});
 
   @override
   State<PermissionsDialog> createState() => _PermissionsDialogState();
 }
 
 class _PermissionsDialogState extends State<PermissionsDialog> {
-  PermissionsService get _permissionsService => widget.permissionsService;
+  final PermissionsService _permissionsService = PermissionsService();
   Map<Permission, PermissionStatus> _permissionStatuses = {};
   bool _isLoading = true;
 
@@ -89,28 +43,25 @@ class _PermissionsDialogState extends State<PermissionsDialog> {
     final String permissionName =
         _permissionsService.getPermissionName(permission);
     final IconData iconData = _getPermissionIcon(permission);
-    final statusData = PermissionStatusData.from(status);
+    final Color statusColor = _getStatusColor(status);
+    final String statusText = _getStatusText(status);
 
     return ListTile(
       leading: Icon(iconData, color: AppColors.primaryColor),
       title: Text(permissionName),
-      subtitle: Text(statusData.label),
+      subtitle: Text(statusText),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AnimatedContainer(
-            duration: AppAnimations.standard,
-            curve: AppAnimations.spring,
-            width: AppSpacing.md,
-            height: AppSpacing.md,
+          Container(
+            width: 12,
+            height: 12,
             decoration: BoxDecoration(
-              color: statusData.color,
+              color: statusColor,
               shape: BoxShape.circle,
-              border: Border.all(
-                  color: statusData.color.withValues(alpha: AppOpacity.border)),
             ),
           ),
-          const SizedBox(width: AppSpacing.sm),
+          const SizedBox(width: 8),
           if (status.isDenied || status.isPermanentlyDenied)
             ElevatedButton(
               onPressed: () => _requestPermission(permission),
@@ -118,10 +69,10 @@ class _PermissionsDialogState extends State<PermissionsDialog> {
                 backgroundColor: AppColors.primaryColor,
                 foregroundColor: Colors.white,
                 textStyle: const TextStyle(fontSize: 12),
-                padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               ),
-              child: Text(statusData.actionLabel),
+              child: Text(status.isPermanentlyDenied ? 'Settings' : 'Request'),
             ),
         ],
       ),
@@ -149,6 +100,34 @@ class _PermissionsDialogState extends State<PermissionsDialog> {
     }
   }
 
+  Color _getStatusColor(PermissionStatus status) {
+    if (status.isGranted) {
+      return Colors.green;
+    } else if (status.isDenied) {
+      return Colors.orange;
+    } else if (status.isPermanentlyDenied) {
+      return Colors.red;
+    } else {
+      return Colors.grey;
+    }
+  }
+
+  String _getStatusText(PermissionStatus status) {
+    if (status.isGranted) {
+      return 'Granted';
+    } else if (status.isDenied) {
+      return 'Denied';
+    } else if (status.isPermanentlyDenied) {
+      return 'Permanently Denied';
+    } else if (status.isLimited) {
+      return 'Limited';
+    } else if (status.isRestricted) {
+      return 'Restricted';
+    } else {
+      return 'Unknown';
+    }
+  }
+
   Future<void> _requestPermission(Permission permission) async {
     // Get the current status (since status is a Future<PermissionStatus>)
     final PermissionStatus status = await permission.status;
@@ -169,16 +148,18 @@ class _PermissionsDialogState extends State<PermissionsDialog> {
 
       if (mounted) {
         if (granted) {
-          DialogUtils.showMessageDialog(
-            context,
-            title: 'Success',
-            message: 'Permission granted',
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Permission granted'),
+              backgroundColor: Colors.green,
+            ),
           );
         } else {
-          DialogUtils.showMessageDialog(
-            context,
-            title: 'Error',
-            message: 'Permission denied',
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Permission denied'),
+              backgroundColor: Colors.red,
+            ),
           );
         }
 
@@ -191,10 +172,9 @@ class _PermissionsDialogState extends State<PermissionsDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppBorderRadius.lg)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: const EdgeInsets.all(16.0),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,7 +196,7 @@ class _PermissionsDialogState extends State<PermissionsDialog> {
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.lg),
+            const SizedBox(height: 16),
             _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : _permissionStatuses.isEmpty
@@ -233,7 +213,7 @@ class _PermissionsDialogState extends State<PermissionsDialog> {
                               .toList(),
                         ),
                       ),
-            const SizedBox(height: AppSpacing.lg),
+            const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
@@ -258,14 +238,12 @@ class PermissionRequestButton extends StatefulWidget {
   final VoidCallback? onGranted;
   final VoidCallback? onDenied;
   final bool showStatus;
-  final PermissionsService permissionsService;
 
   const PermissionRequestButton({
     super.key,
     required this.permission,
     required this.label,
     required this.icon,
-    required this.permissionsService,
     this.onGranted,
     this.onDenied,
     this.showStatus = false,
@@ -277,7 +255,7 @@ class PermissionRequestButton extends StatefulWidget {
 }
 
 class _PermissionRequestButtonState extends State<PermissionRequestButton> {
-  PermissionsService get _permissionsService => widget.permissionsService;
+  final PermissionsService _permissionsService = PermissionsService();
   PermissionStatus? _status;
   bool _isLoading = false;
 
@@ -326,11 +304,11 @@ class _PermissionRequestButtonState extends State<PermissionRequestButton> {
 
   @override
   Widget build(BuildContext context) {
-    final statusData =
-        _status != null ? PermissionStatusData.from(_status!) : null;
+    final bool isGranted = _status?.isGranted ?? false;
+    final bool isPermanentlyDenied = _status?.isPermanentlyDenied ?? false;
 
     return ElevatedButton.icon(
-      onPressed: (_status?.isGranted ?? false) ? null : _requestPermission,
+      onPressed: isGranted ? null : _requestPermission,
       icon: _isLoading
           ? const SizedBox(
               width: 20,
@@ -345,20 +323,31 @@ class _PermissionRequestButtonState extends State<PermissionRequestButton> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(widget.label),
-          if (widget.showStatus && statusData != null) ...[
+          if (widget.showStatus && _status != null) ...[
             const SizedBox(width: 8),
             Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: ColorUtils.withOpacity(statusData.color, AppOpacity.medium),
-                borderRadius: BorderRadius.circular(AppBorderRadius.md),
+                color: isGranted
+                    ? ColorUtils.withOpacity(Colors.green, 0.2)
+                    : isPermanentlyDenied
+                        ? ColorUtils.withOpacity(Colors.red, 0.2)
+                        : ColorUtils.withOpacity(Colors.orange, 0.2),
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                statusData.actionLabel,
+                isGranted
+                    ? 'Granted'
+                    : isPermanentlyDenied
+                        ? 'Settings'
+                        : 'Request',
                 style: TextStyle(
                   fontSize: 10,
-                  color: statusData.color,
+                  color: isGranted
+                      ? Colors.green
+                      : isPermanentlyDenied
+                          ? Colors.red
+                          : Colors.orange,
                 ),
               ),
             ),
@@ -368,8 +357,7 @@ class _PermissionRequestButtonState extends State<PermissionRequestButton> {
       style: ElevatedButton.styleFrom(
         backgroundColor: AppColors.primaryColor,
         foregroundColor: Colors.white,
-        disabledBackgroundColor:
-            ColorUtils.withOpacity(Colors.green, AppOpacity.solid),
+        disabledBackgroundColor: ColorUtils.withOpacity(Colors.green, 0.5),
         disabledForegroundColor: Colors.white,
       ),
     );
@@ -377,13 +365,10 @@ class _PermissionRequestButtonState extends State<PermissionRequestButton> {
 }
 
 /// Show the permissions management dialog
-void showPermissionsManager(BuildContext context,
-    {PermissionsService? permissionsService}) {
+void showPermissionsManager(BuildContext context) {
   showDialog(
     context: context,
-    builder: (context) => PermissionsDialog(
-      permissionsService: permissionsService ?? PermissionsService(),
-    ),
+    builder: (context) => const PermissionsDialog(),
   );
 }
 
@@ -392,10 +377,10 @@ Future<bool> requestPermission(
   BuildContext context,
   Permission permission, {
   String? message,
-  PermissionsService? permissionsService,
 }) async {
-  final PermissionsService service = permissionsService ?? PermissionsService();
-  final bool isGranted = await service.isPermissionGranted(permission);
+  final PermissionsService permissionsService = PermissionsService();
+  final bool isGranted =
+      await permissionsService.isPermissionGranted(permission);
 
   if (isGranted) {
     return true;
@@ -415,5 +400,5 @@ Future<bool> requestPermission(
     }
   }
 
-  return await service.requestPermission(permission);
+  return await permissionsService.requestPermission(permission);
 }

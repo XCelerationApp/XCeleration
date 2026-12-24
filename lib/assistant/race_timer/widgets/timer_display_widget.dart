@@ -14,12 +14,10 @@ class TimerDisplayWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder(
-      stream: (controller.raceStopped || controller.startTime == null)
-          ? const Stream<int>.empty()
-          : Stream.periodic(const Duration(milliseconds: 10)),
+      stream: Stream.periodic(const Duration(milliseconds: 10)),
       builder: (context, _) {
         final elapsed = _calculateElapsedTime(
-            controller.startTime, controller.raceDuration, controller);
+            controller.startTime, controller.endTime, controller);
         return Container(
           alignment: Alignment.centerLeft,
           padding: const EdgeInsets.symmetric(vertical: 8),
@@ -41,9 +39,9 @@ class TimerDisplayWidget extends StatelessWidget {
   }
 
   Duration _calculateElapsedTime(
-      DateTime? startTime, Duration? raceDuration, TimingData timingData) {
+      DateTime? startTime, Duration? endTime, TimingData timingData) {
     if (timingData.raceStopped || startTime == null) {
-      return raceDuration ?? Duration.zero;
+      return endTime ?? Duration.zero;
     }
     return DateTime.now().difference(startTime);
   }

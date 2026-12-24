@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/components/button_components.dart';
-import '../../../core/components/dialog_utils.dart';
 import 'package:xceleration/core/components/textfield_utils.dart';
 import '../controller/resolve_bib_number_controller.dart';
 import '../widgets/search_results.dart';
@@ -16,7 +15,6 @@ class ResolveBibNumberScreen extends StatefulWidget {
   final int raceId;
   final RaceRunner raceRunner;
   final Function(RaceRunner) onComplete;
-  final Future<void> Function(RaceRunner) onAssignOriginalRaceRunner;
 
   const ResolveBibNumberScreen({
     super.key,
@@ -24,7 +22,6 @@ class ResolveBibNumberScreen extends StatefulWidget {
     required this.raceId,
     required this.raceRunner,
     required this.onComplete,
-    required this.onAssignOriginalRaceRunner,
   });
 
   @override
@@ -35,7 +32,6 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
   late ResolveBibNumberController _controller;
   List<Team> _teams = [];
   bool _isLoadingTeams = true;
-  bool _isUnknownConflict = true;
 
   @override
   void initState() {
@@ -46,6 +42,7 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
       onComplete: widget.onComplete,
       raceRunner: widget.raceRunner,
     );
+    _controller.setContext(context);
     _loadTeams();
 
     // Detect conflict type and set up form accordingly
@@ -62,13 +59,13 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
   void _setupFormForConflictType() {
     // Check if this is an unknown bib conflict (bib set, other fields empty)
     // or duplicate bib conflict (all fields populated)
-    _isUnknownConflict = widget.raceRunner.runner.name == null ||
+    final isUnknownConflict = widget.raceRunner.runner.name == null ||
         widget.raceRunner.runner.name!.isEmpty ||
         widget.raceRunner.runner.grade == null ||
         widget.raceRunner.team.name == null ||
         widget.raceRunner.team.name!.isEmpty;
 
-    if (_isUnknownConflict) {
+    if (isUnknownConflict) {
       // For unknown conflicts, prefill the bib number
       _controller.bibController.text = widget.raceRunner.runner.bibNumber ?? '';
     } else {
@@ -119,10 +116,8 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
     _controller.teamController.text = raceRunner.team.name!;
     _controller.bibController.text = raceRunner.runner.bibNumber!;
 
-    final error = await _controller.createNewRunner();
-    if (error != null && mounted) {
-      DialogUtils.showErrorDialog(context, message: error.userMessage);
-    }
+    // Now call the controller's method to create the runner
+    await _controller.createNewRunner();
   }
 
   Widget _buildCreateNewForm() {
@@ -141,7 +136,7 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
           initialRaceRunner: _controller.raceRunner,
           teamOptions: _teams,
           onSubmit: _handleSubmit,
-          getRunnerByBib: _controller.masterRace.getRunnerByBib,
+          getRunnerByBib: _controller.masterRace.db.getRunnerByBib,
           submitButtonText: 'Create New Runner',
           useSheetLayout: false,
           showBibField: true,
@@ -194,10 +189,8 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                _isUnknownConflict
-                                    ? 'Unrecognized Bib Number'
-                                    : 'Duplicate Bib Number',
+                              const Text(
+                                'Unrecognized Bib Number',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 16,
@@ -205,9 +198,7 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                _isUnknownConflict
-                                    ? 'We could not identify this runner with bib number ${_controller.raceRunner.runner.bibNumber}.\nPlease choose an existing runner or create a new one.'
-                                    : 'This bib number is already assigned to another runner.\nPlease choose an existing runner or create a new one.',
+                                'We could not identify this runner with bib number ${_controller.raceRunner.runner.bibNumber}.\nPlease choose an existing runner or create a new one.',
                                 style: const TextStyle(fontSize: 14),
                               ),
                             ],
@@ -217,18 +208,7 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 18),
-                ActionButton(
-                  onPressed: () async {
-                    await widget.onAssignOriginalRaceRunner(widget.raceRunner);
-                    if (context.mounted) {
-                      Navigator.pop(context);
-                    }
-                  },
-                  text: 'This is the original runner',
-                  isPrimary: false,
-                ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 24),
                 Row(
                   children: [
                     Flexible(
@@ -236,12 +216,13 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
                       child: SharedActionButton(
                         text: 'Choose Existing Runner',
                         icon: Icons.person_search,
-                        // isSelected: !_controller.showCreateNew,
-                        isPrimary: !_controller.showCreateNew,
+                        isSelected: !_controller.showCreateNew,
                         onPressed: () {
-                          _controller.showCreateNew = false;
-                          _controller.searchRunners(
-                              _controller.searchController.text);
+                          setState(() {
+                            _controller.showCreateNew = false;
+                            _controller.searchRunners(
+                                _controller.searchController.text);
+                          });
                         },
                       ),
                     ),
@@ -251,10 +232,11 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
                       child: SharedActionButton(
                         text: 'Create New Runner',
                         icon: Icons.person_add,
-                        // isSelected: _controller.showCreateNew,
-                        isPrimary: _controller.showCreateNew,
+                        isSelected: _controller.showCreateNew,
                         onPressed: () {
-                          _controller.setShowCreateNew(true);
+                          setState(() {
+                            _controller.showCreateNew = true;
+                          });
                         },
                       ),
                     ),
@@ -273,6 +255,7 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
                                   hint: 'Search runners',
                                   onChanged: (value) =>
                                       controller.searchRunners(value),
+                                  setSheetState: setState,
                                 ),
                                 const SizedBox(height: 16),
                                 Expanded(

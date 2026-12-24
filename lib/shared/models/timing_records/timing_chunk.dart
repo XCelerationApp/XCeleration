@@ -2,12 +2,10 @@ import 'timing_datum.dart';
 import 'package:xceleration/core/utils/enums.dart';
 
 class TimingChunk {
-  final int id;
-  final List<TimingDatum> timingData;
   TimingDatum? conflictRecord;
+  final List<TimingDatum> timingData;
 
   TimingChunk({
-    required this.id,
     this.conflictRecord,
     required this.timingData,
   }) {
@@ -40,13 +38,11 @@ class TimingChunk {
       identical(this, other) ||
       other is TimingChunk &&
           runtimeType == other.runtimeType &&
-          id == other.id &&
           conflictRecord == other.conflictRecord &&
           _listEquals(timingData, other.timingData);
 
   @override
   int get hashCode => Object.hash(
-        id,
         conflictRecord,
         Object.hashAll(timingData),
       );
@@ -64,7 +60,7 @@ class TimingChunk {
     return '${timingData.map((e) => e.time).join(',')} ${hasConflict ? conflictRecord!.encode() : ''}';
   }
 
-  factory TimingChunk.decode(String encoded, int id) {
+  factory TimingChunk.decode(String encoded) {
     // The encoding format is: "t1,t2,t3 <conflict-encoded>"
     // where conflict-encoded itself contains spaces (e.g., "CR 1 3.60").
     // So we must split only on the first space.
@@ -95,7 +91,6 @@ class TimingChunk {
         : TimingDatum.fromEncodedString(conflictPart);
 
     return TimingChunk(
-      id: id,
       conflictRecord: conflictRecord,
       timingData: timingData,
     );
@@ -109,18 +104,14 @@ List<TimingChunk> timingChunksFromTimingData(List<TimingDatum> timingData) {
   List<TimingChunk> chunks = [];
   List<TimingDatum> currentTimingData = [];
 
-  int currentId = 0;
-
   for (final timingDatum in timingData) {
     if (timingDatum.conflict != null) {
       // When a conflict is found, create a chunk with the current timing data and this conflict
       chunks.add(TimingChunk(
-        id: currentId,
         timingData: List<TimingDatum>.from(currentTimingData),
         conflictRecord: timingDatum,
       ));
       currentTimingData.clear();
-      currentId++;
     } else {
       currentTimingData.add(timingDatum);
     }
@@ -129,7 +120,6 @@ List<TimingChunk> timingChunksFromTimingData(List<TimingDatum> timingData) {
   // If there is any remaining timing data without a conflict, add it as a chunk
   if (currentTimingData.isNotEmpty) {
     chunks.add(TimingChunk(
-      id: currentId,
       timingData: List<TimingDatum>.from(currentTimingData),
       conflictRecord: null,
     ));

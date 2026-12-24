@@ -27,13 +27,13 @@ class ChunkCacher {
     final int chunkStartingPlace = startingPlace == 0 ? 1 : startingPlace;
     _encodedChunks[hashCode] = chunk.encode();
     UIChunk uiChunk =
-        RaceTimerDataConverter.convertToUIChunk(chunk, chunkStartingPlace);
+        TimingDataConverter.convertToUIChunk(chunk, chunkStartingPlace);
     _cachedChunks[hashCode] = uiChunk;
     _hashedChunks.add(hashCode);
     startingPlace = uiChunk.endingPlace;
   }
 
-  TimingChunk? restoreLastChunkFromCache(int currentId) {
+  TimingChunk? restoreLastChunkFromCache() {
     // Guard against empty cache to avoid RangeError on removeLast
     if (_hashedChunks.isEmpty) {
       return null;
@@ -54,8 +54,7 @@ class ChunkCacher {
       }
 
       // return decoded chunk
-      final TimingChunk decoded =
-          TimingChunk.decode(encodedChunk, currentId - 1);
+      final TimingChunk decoded = TimingChunk.decode(encodedChunk);
       return decoded;
     } catch (e) {
       return null;

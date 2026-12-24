@@ -3,13 +3,11 @@ import 'package:flutter_nearby_connections/flutter_nearby_connections.dart';
 import 'package:xceleration/core/services/nearby_connections.dart';
 import '../utils/enums.dart';
 import '../utils/data_package.dart';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../utils/connection_utils.dart';
 import '../utils/connection_interfaces.dart';
-import '../utils/platform_checker.dart';
 import 'package:xceleration/core/utils/logger.dart';
-import 'package:xceleration/core/result.dart';
-import 'package:xceleration/core/app_error.dart';
 
 /// Represents a connected device with its properties
 class ConnectedDevice extends ChangeNotifier {
@@ -65,20 +63,17 @@ class DevicesManager {
   final DeviceName _currentDeviceName;
   final DeviceType _currentDeviceType;
   final String? _data;
-  final bool _toSpectator;
 
   ConnectedDevice? _coach;
   ConnectedDevice? _bibRecorder;
   ConnectedDevice? _raceTimer;
-  ConnectedDevice? _spectator;
 
   /// Creates a device manager for the current device name and type
   ///
   /// If the device is an advertiser, data must be provided
   DevicesManager(this._currentDeviceName, this._currentDeviceType,
-      {String? data, bool toSpectator = false})
-      : _data = data,
-        _toSpectator = toSpectator {
+      {String? data})
+      : _data = data {
     _initializeDevices();
   }
 
@@ -89,53 +84,23 @@ class DevicesManager {
             'Data to transfer must be provided for advertiser devices');
       }
 
-      if (_currentDeviceName == DeviceName.coach && !_toSpectator) {
+      if (_currentDeviceName == DeviceName.coach) {
         _coach = ConnectedDevice(DeviceName.coach);
-
-        final List<String> parts = _data!.split('  ');
-        late String bibData;
-        late String timerData;
-        if (parts.length != 2) {
-          bibData = '';
-          timerData = '';
-        } else {
-          bibData = parts[0];
-          timerData = parts[1];
-        }
-        _bibRecorder = ConnectedDevice(DeviceName.bibRecorder, data: bibData);
-        _raceTimer = ConnectedDevice(DeviceName.raceTimer, data: timerData);
-      } else if (_currentDeviceName == DeviceName.coach && _toSpectator) {
-        _coach = ConnectedDevice(DeviceName.coach);
-        _spectator = ConnectedDevice(DeviceName.spectator, data: _data);
+        _bibRecorder = ConnectedDevice(DeviceName.bibRecorder, data: _data);
       } else if (_currentDeviceName == DeviceName.bibRecorder) {
         _bibRecorder = ConnectedDevice(DeviceName.bibRecorder);
         _coach = ConnectedDevice(DeviceName.coach, data: _data);
-      } else if (_currentDeviceName == DeviceName.raceTimer) {
+      } else {
         _raceTimer = ConnectedDevice(DeviceName.raceTimer);
         _coach = ConnectedDevice(DeviceName.coach, data: _data);
-      } else if (_currentDeviceName == DeviceName.spectator && !_toSpectator) {
-        _spectator = ConnectedDevice(DeviceName.spectator);
-        _coach = ConnectedDevice(DeviceName.coach, data: _data);
-      } else if (_currentDeviceName == DeviceName.spectator && _toSpectator) {
-        _spectator = ConnectedDevice(DeviceName.spectator, data: _data);
       }
     } else {
       if (_currentDeviceName == DeviceName.coach) {
         _coach = ConnectedDevice(DeviceName.coach);
         _bibRecorder = ConnectedDevice(DeviceName.bibRecorder);
         _raceTimer = ConnectedDevice(DeviceName.raceTimer);
-      } else if (_currentDeviceName == DeviceName.spectator) {
-        // Spectator receiving: choose either Coach or Spectator based on flag
-        if (_toSpectator) {
-          _spectator = ConnectedDevice(DeviceName.spectator);
-        } else {
-          _coach = ConnectedDevice(DeviceName.coach);
-        }
-      } else if (_currentDeviceName == DeviceName.bibRecorder) {
+      } else {
         _bibRecorder = ConnectedDevice(DeviceName.bibRecorder);
-        _coach = ConnectedDevice(DeviceName.coach);
-      } else if (_currentDeviceName == DeviceName.raceTimer) {
-        _raceTimer = ConnectedDevice(DeviceName.raceTimer);
         _coach = ConnectedDevice(DeviceName.coach);
       }
     }
@@ -161,36 +126,15 @@ class DevicesManager {
   /// Get the race timer device if available
   ConnectedDevice? get raceTimer => _raceTimer;
 
-  /// Get the spectator device if available
-  ConnectedDevice? get spectator => _spectator;
-
-  /// Whether coach is targeting spectator broadcast mode
-  bool get toSpectator => _toSpectator;
-
   /// Get all connected devices (non-null only)
   List<ConnectedDevice> get devices => [
         if (_coach != null) _coach!,
         if (_bibRecorder != null) _bibRecorder!,
         if (_raceTimer != null) _raceTimer!,
-        if (_spectator != null) _spectator!,
       ];
 
-  List<ConnectedDevice> get otherDevices {
-    // Spectator flows can target another spectator. In those cases, include
-    // same-role devices instead of filtering them out.
-    final isSpectator = _currentDeviceName == DeviceName.spectator;
-    final isBrowser = _currentDeviceType == DeviceType.browserDevice;
-    final isAdvertiserToSpectator =
-        _currentDeviceType == DeviceType.advertiserDevice && _toSpectator;
-
-    if (isSpectator && (isBrowser || isAdvertiserToSpectator)) {
-      return devices;
-    }
-
-    return devices
-        .where((device) => device.name != _currentDeviceName)
-        .toList();
-  }
+  List<ConnectedDevice> get otherDevices =>
+      devices.where((device) => device.name != _currentDeviceName).toList();
 
   /// Check if a specific device exists
   bool hasDevice(DeviceName name) =>
@@ -210,8 +154,7 @@ class DevicesManager {
       otherDevices.every((device) => device.isFinished);
 
   DevicesManager copy() {
-    return DevicesManager(_currentDeviceName, _currentDeviceType,
-        data: _data, toSpectator: _toSpectator);
+    return DevicesManager(_currentDeviceName, _currentDeviceType, data: _data);
   }
 }
 
@@ -223,8 +166,6 @@ class DeviceConnectionService implements DeviceConnectionServiceInterface {
 
   // External service for nearby connections
   final NearbyConnectionsInterface _nearbyConnections;
-  final PlatformCheckerInterface _platformChecker;
-  final NearbyConnectionsInterface Function() _nearbyConnectionsFactory;
   bool nearbyConnectionsInitialized = false;
 
   final DevicesManager _devicesManager;
@@ -255,17 +196,8 @@ class DeviceConnectionService implements DeviceConnectionServiceInterface {
   Duration _monitorTimeout = const Duration(seconds: 60);
   Future<void> Function()? _timeoutCallback;
 
-  DeviceConnectionService(
-    this._devicesManager,
-    this._serviceType,
-    this._deviceName,
-    this._deviceType,
-    this._nearbyConnections, {
-    PlatformCheckerInterface? platformChecker,
-    NearbyConnectionsInterface Function()? nearbyConnectionsFactory,
-  })  : _platformChecker = platformChecker ?? const PlatformChecker(),
-        _nearbyConnectionsFactory =
-            nearbyConnectionsFactory ?? NearbyConnections.new;
+  DeviceConnectionService(this._devicesManager, this._serviceType,
+      this._deviceName, this._deviceType, this._nearbyConnections);
 
   @override
   bool get isActive => !_isDisposed;
@@ -310,16 +242,16 @@ class DeviceConnectionService implements DeviceConnectionServiceInterface {
 
   /// Check if nearby connections functionality works on this device
   @override
-  Future<Result<bool>> checkIfNearbyConnectionsWorks(
+  Future<bool> checkIfNearbyConnectionsWorks(
       {Duration timeout = const Duration(seconds: 5)}) async {
     // Don't proceed if the service is disposed
-    if (_isDisposed) return const Success(false);
+    if (_isDisposed) return false;
 
     final token = _createCancellationToken('check_nearby');
     final completer = Completer<bool>();
 
     try {
-      if (_platformChecker.isAndroid || _platformChecker.isIOS) {
+      if (Platform.isAndroid || Platform.isIOS) {
         // Create timeout timer
         final timer = Timer(timeout, () {
           if (!completer.isCompleted) {
@@ -329,7 +261,7 @@ class DeviceConnectionService implements DeviceConnectionServiceInterface {
 
         try {
           // Try to initialize NearbyConnections - this will fail if permissions are denied
-          final testService = _nearbyConnectionsFactory();
+          final testService = NearbyConnections();
           await testService.init(
             serviceType: 'test',
             deviceName: 'test',
@@ -337,7 +269,7 @@ class DeviceConnectionService implements DeviceConnectionServiceInterface {
             callback: (isRunning) {
               if (!completer.isCompleted) {
                 nearbyConnectionsInitialized = true;
-                completer.complete(isRunning as bool);
+                completer.complete(isRunning);
               }
             },
           );
@@ -360,17 +292,14 @@ class DeviceConnectionService implements DeviceConnectionServiceInterface {
           testService.stopAdvertisingPeer();
           testService.stopBrowsingForPeers();
 
-          return Success(await completer.future);
+          return completer.future;
         } catch (e) {
           Logger.d('Failed to initialize NearbyConnections: $e');
           timer.cancel();
-          return Failure(AppError(
-            userMessage: 'Failed to check nearby connections availability.',
-            originalException: e,
-          ));
+          return false;
         }
       } else {
-        return const Success(false);
+        return false;
       }
     } finally {
       _cleanupToken(token);
@@ -379,9 +308,9 @@ class DeviceConnectionService implements DeviceConnectionServiceInterface {
 
   /// Initialize the connection service
   @override
-  Future<Result<bool>> init() async {
+  Future<bool> init() async {
     // Don't proceed if the service is disposed
-    if (_isDisposed) return const Success(false);
+    if (_isDisposed) return false;
 
     Logger.d('Initializing connection service');
 
@@ -441,16 +370,13 @@ class DeviceConnectionService implements DeviceConnectionServiceInterface {
         }
       });
 
-      return Success(await completer.future);
+      return await completer.future;
     } catch (e) {
       Logger.e('Error initializing NearbyConnections: $e');
       if (!completer.isCompleted) {
         completer.complete(false);
       }
-      return Failure(AppError(
-        userMessage: 'Failed to initialize connection service.',
-        originalException: e,
-      ));
+      return false;
     } finally {
       _cleanupToken(token);
     }
@@ -468,9 +394,8 @@ class DeviceConnectionService implements DeviceConnectionServiceInterface {
       // Skip devices that are finished
       if (device.isFinished) continue;
 
-      // If device is in any active state (not searching and not found), don't rescan
-      if (device.status != ConnectionStatus.searching &&
-          device.status != ConnectionStatus.found) {
+      // If device is in any active state (not searching), don't rescan
+      if (device.status != ConnectionStatus.searching) {
         Logger.d(
             'Skipping rescan: device ${device.name} in state ${device.status}');
         return false;
@@ -922,8 +847,7 @@ class DeviceConnectionService implements DeviceConnectionServiceInterface {
   /// Renamed to avoid conflict with the interface method
   static DevicesManager createDevices(
       DeviceName deviceName, DeviceType deviceType,
-      {String? data, bool toSpectator = false}) {
-    return DevicesManager(deviceName, deviceType,
-        data: data, toSpectator: toSpectator);
+      {String? data}) {
+    return DevicesManager(deviceName, deviceType, data: data);
   }
 }

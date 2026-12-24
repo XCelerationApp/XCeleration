@@ -1,22 +1,59 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
-import 'package:provider/provider.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/typography.dart';
-import '../core/components/dialog_utils.dart';
-import 'package:xceleration/core/utils/color_utils.dart';
-import 'package:xceleration/core/services/auth_service.dart';
-import 'package:xceleration/core/services/i_sync_service.dart';
-import '../core/components/page_route_animations.dart';
 import 'role_screen.dart';
+import '../coach/races_screen/screen/races_screen.dart';
+import '../core/components/dialog_utils.dart';
+import 'package:xceleration/core/services/sync_service.dart';
+import 'package:xceleration/core/utils/color_utils.dart';
+import 'package:xceleration/core/utils/database_helper.dart';
+import '../core/components/page_route_animations.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   final String currentRole;
 
   const SettingsScreen({
     super.key,
     required this.currentRole,
   });
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late String _selectedRole;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedRole = widget.currentRole;
+  }
+
+  void _changeRole(String role) {
+    if (role == _selectedRole) return;
+    setState(() {
+      _selectedRole = role;
+      DialogUtils.showSuccessDialog(context,
+          message: 'Role changed successfully');
+    });
+
+    if (mounted) {
+      if (role == 'coach') {
+        Navigator.of(context).pushAndRemoveUntil(
+          SettingsPageRouteAnimation(child: const RacesScreen()),
+          (route) => false,
+        );
+      } else if (role == 'assistant') {
+        Navigator.of(context).pushAndRemoveUntil(
+          SettingsPageRouteAnimation(
+              child: const AssistantRoleScreen(showBackArrow: false)),
+          (route) => false,
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,18 +69,16 @@ class SettingsScreen extends StatelessWidget {
         children: [
           ListView(
             children: [
-                const SizedBox(height: 24),
-              _buildSectionHeader('Sync'),
-              _buildSyncNowButton(context),
+              // Role Selection Section
+              _buildSectionHeader('Role'),
+              _buildRoleSelection(context),
+
+              // Development Tools Section (only in debug mode)
               if (kDebugMode) ...[
                 const SizedBox(height: 24),
-                _buildSectionHeader('Account Settings'),
-                _buildChangePasswordButton(context),
+                _buildSectionHeader('Development Tools'),
+                _buildDevelopmentTools(context),
               ],
-              const SizedBox(height: 24),
-              _buildSectionHeader('Account'),
-              _buildDeleteAccountButton(context),
-              _buildSignOutButton(context),
             ],
           ),
         ],
@@ -60,6 +95,81 @@ class SettingsScreen extends StatelessWidget {
           color: AppColors.darkColor,
         ),
       ),
+    );
+  }
+
+  Widget _buildRoleSelection(BuildContext context) {
+    return Column(
+      children: [
+        _buildRoleItem(
+          context,
+          'Coach',
+          'Manage races and view results',
+          Icons.person,
+          isSelected: _selectedRole == 'coach',
+          onTap: () => _changeRole('coach'),
+        ),
+        _buildRoleItem(
+          context,
+          'Assistant',
+          'Timer or bib recorder roles',
+          Icons.support_agent,
+          isSelected: _selectedRole == 'assistant' ||
+              _selectedRole == 'timer' ||
+              _selectedRole == 'bib recorder',
+          onTap: () => _changeRole('assistant'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDevelopmentTools(BuildContext context) {
+    return Column(
+      children: [
+        _buildRoleItem(
+          context,
+          'Sync Now',
+          'Push and pull data with the remote database',
+          Icons.sync,
+          isSelected: false,
+          onTap: () async {
+            await DialogUtils.executeWithLoadingDialog(context,
+                loadingMessage: 'Please wait...', operation: () async {
+              await SyncService.instance.syncAll();
+            });
+          },
+        ),
+        _buildRoleItem(
+          context,
+          'Delete Local Database',
+          'Remove the local SQLite DB. It will be recreated on next launch.',
+          Icons.delete_forever,
+          isSelected: false,
+          onTap: () async {
+            final confirmed = await DialogUtils.showConfirmationDialog(
+              context,
+              title: 'Delete local database?',
+              content:
+                  'This will permanently remove all local data on this device. Continue?',
+              confirmText: 'Delete',
+              cancelText: 'Cancel',
+            );
+            if (!confirmed || !context.mounted) return;
+
+            await DialogUtils.executeWithLoadingDialog(context,
+                loadingMessage: 'Deleting local database...',
+                operation: () async {
+              await DatabaseHelper.instance.deleteDatabase();
+            });
+
+            if (!context.mounted) return;
+            DialogUtils.showSuccessDialog(
+              context,
+              message: 'Local database deleted.',
+            );
+          },
+        ),
+      ],
     );
   }
 
@@ -117,120 +227,21 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
-            // Remove selection indicators
-            // if (isSelected)
-            //   Icon(
-            //     Icons.check_circle,
-            //     color: AppColors.primaryColor,
-            //     size: 24,
-            //   )
-            // else
-            //   Icon(
-            //     Icons.circle_outlined,
-            //     color: AppColors.mediumColor,
-            //     size: 24,
-            //   ),
+            if (isSelected)
+              Icon(
+                Icons.check_circle,
+                color: AppColors.primaryColor,
+                size: 24,
+              )
+            else
+              Icon(
+                Icons.circle_outlined,
+                color: AppColors.mediumColor,
+                size: 24,
+              ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildSyncNowButton(BuildContext context) {
-    return _buildRoleItem(
-      context,
-      'Sync Now',
-      'Push local changes and pull updates from the cloud',
-      Icons.sync,
-      isSelected: false,
-      onTap: () async {
-        final syncService = context.read<ISyncService>();
-        await DialogUtils.executeWithLoadingDialog(
-          context,
-          loadingMessage: 'Syncing...',
-          operation: () async {
-            await syncService.syncAll();
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildChangePasswordButton(BuildContext context) {
-    return _buildRoleItem(
-      context,
-      'Change Password',
-      'Update your account password',
-      Icons.lock,
-      isSelected: false,
-      onTap: () {
-        // Placeholder for change password functionality
-        DialogUtils.showMessageDialog(
-          context,
-          title: 'Information',
-          message: 'Change password feature coming soon!',
-        );
-      },
-    );
-  }
-
-  Widget _buildDeleteAccountButton(BuildContext context) {
-    return _buildRoleItem(
-      context,
-      'Delete Account',
-      'Permanently delete your account',
-      Icons.person_remove_alt_1,
-      isSelected: false,
-      onTap: () async {
-        final confirmed = await DialogUtils.showConfirmationDialog(
-          context,
-          title: 'Delete Account',
-          content:
-              'This will permanently delete your account and associated cloud data. Continue?',
-          confirmText: 'Delete',
-          cancelText: 'Cancel',
-        );
-        if (!confirmed || !context.mounted) return;
-        try {
-          await DialogUtils.executeWithLoadingDialog(context,
-              loadingMessage: 'Deleting account...', operation: () async {
-            await AuthService.instance.deleteCurrentUserAccount();
-          });
-          if (!context.mounted) return;
-          // Ensure the local session is cleared after account deletion
-          await AuthService.instance.signOut();
-          if (!context.mounted) return;
-          DialogUtils.showSuccessDialog(context, message: 'Account deleted');
-          Navigator.of(context).pushAndRemoveUntil(
-            RolePageRouteAnimation(child: const RoleScreen()),
-            (route) => false,
-          );
-        } catch (e) {
-          if (!context.mounted) return;
-          DialogUtils.showErrorDialog(
-            context,
-            message: 'Failed to delete account: $e',
-          );
-        }
-      },
-    );
-  }
-
-  Widget _buildSignOutButton(BuildContext context) {
-    return _buildRoleItem(
-      context,
-      'Sign Out',
-      'Sign out of your account on this device',
-      Icons.logout,
-      isSelected: false,
-      onTap: () async {
-        await AuthService.instance.signOut();
-        if (!context.mounted) return;
-        Navigator.of(context).pushAndRemoveUntil(
-          RolePageRouteAnimation(child: const RoleScreen()),
-          (route) => false,
-        );
-      },
     );
   }
 }

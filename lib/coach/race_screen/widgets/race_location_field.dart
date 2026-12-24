@@ -3,14 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:xceleration/core/components/textfield_utils.dart';
 import '../../../core/theme/app_colors.dart';
 import '../controller/race_screen_controller.dart';
-import '../controller/race_form_state.dart';
 
 class RaceLocationField extends StatelessWidget {
-  final RaceScreenController controller;
+  final RaceController controller;
+  final StateSetter setSheetState;
   final ValueChanged<String>? onChanged;
 
   const RaceLocationField({
     required this.controller,
+    required this.setSheetState,
     this.onChanged,
     super.key,
   });
@@ -25,14 +26,15 @@ class RaceLocationField extends StatelessWidget {
             flex: 2,
             child: buildTextField(
               context: context,
-              controller: controller.form.locationController,
+              controller: controller.locationController,
               hint: (Platform.isIOS || Platform.isAndroid)
                   ? 'Other location'
                   : 'Enter race location',
-              error: controller.form.errorFor(RaceField.location),
+              error: controller.locationError,
+              setSheetState: setSheetState,
               onChanged: (value) {
                 controller.validateLocation(
-                    controller.form.locationController.text);
+                    controller.locationController.text, setSheetState);
                 if (onChanged != null) onChanged!(value);
               },
               keyboardType: TextInputType.text,

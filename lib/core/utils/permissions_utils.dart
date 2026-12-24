@@ -122,8 +122,7 @@ class PermissionsUtils {
   static void showPermissionsManager(BuildContext context) {
     showDialog(
       context: context,
-      builder: (context) =>
-          PermissionsDialog(permissionsService: _permissionsService),
+      builder: (context) => const PermissionsDialog(),
     );
   }
 }

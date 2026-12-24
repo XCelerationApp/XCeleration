@@ -1,21 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:xceleration/shared/role_bar/role_bar.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_spacing.dart';
 import '../../../shared/role_bar/models/role_enums.dart';
 import '../../../core/services/tutorial_manager.dart';
 import '../../../core/components/coach_mark.dart';
-import '../../../core/services/auth_service.dart';
-import '../../../core/services/event_bus.dart';
-import '../../../core/services/geo_location_service.dart';
-import '../../../core/services/post_frame_callback_scheduler.dart';
-import '../../../core/services/i_sync_service.dart';
 import '../controller/races_controller.dart';
-import '../services/races_service.dart';
 import '../widgets/race_tutorial_coach_mark.dart';
-import '../../../core/components/app_header.dart';
-import '../../../shared/role_bar/widgets/role_selector_sheet.dart';
-import '../../../shared/settings_screen.dart';
 import '../widgets/races_list.dart';
 
 class RacesScreen extends StatefulWidget {
@@ -32,17 +22,9 @@ class RacesScreenState extends State<RacesScreen> {
   @override
   void initState() {
     super.initState();
-    _controller = RacesController(
-      racesService: RacesService(),
-      authService: AuthService.instance,
-      eventBus: EventBus.instance,
-      geoLocationService: GeoLocationService(),
-      postFrameCallbackScheduler: WidgetsBindingAdapter(),
-      tutorialManager: TutorialManager(),
-      syncStream: context.read<ISyncService>().syncEvents,
-      canEdit: widget.canEdit,
-    );
-    _controller.initState(context);
+    _controller = RacesController(canEdit: widget.canEdit);
+    _controller.setContext(context);
+    _controller.initState();
   }
 
   @override
@@ -74,7 +56,7 @@ class RacesScreenState extends State<RacesScreen> {
                               description: 'Click here to create a new race',
                               icon: Icons.add,
                               type: CoachMarkType.targeted,
-                              backgroundColor: AppColors.statusPreRace,
+                              backgroundColor: Color(0xFF1976D2),
                               elevation: 12,
                             ),
                             child: FloatingActionButton(
@@ -88,46 +70,25 @@ class RacesScreenState extends State<RacesScreen> {
                         ],
                       )
                     : null,
-                body: Column(
-                  children: [
-                    // Sticky header
-                    AppHeader(
-                      title: 'My Races',
-                      currentRole:
-                          widget.canEdit ? Role.coach : Role.spectator,
-                      tutorialManager: _controller.tutorialManager,
-                      onRoleTap: () => RoleSelectorSheet.showRoleSelection(
-                          context,
-                          widget.canEdit ? Role.coach : Role.spectator),
-                      onSettingsTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => SettingsScreen(
-                            currentRole: (widget.canEdit
-                                    ? Role.coach
-                                    : Role.spectator)
-                                .toValueString(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Scrollable content
-                    Expanded(
-                      child: RaceCoachMark(
-                        controller: _controller,
-                        child: CustomScrollView(
-                          slivers: [
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(AppSpacing.xl, 0, AppSpacing.xl, AppSpacing.xl),
-                              sliver: RacesList(
-                                controller: _controller,
-                                canEdit: widget.canEdit,
-                              ),
+                body: Padding(
+                  padding: EdgeInsets.fromLTRB(24.0, 0, 24.0, 24.0),
+                  child: SingleChildScrollView(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          RoleBar(
+                              currentRole:
+                                  widget.canEdit ? Role.coach : Role.spectator,
+                              tutorialManager: _controller.tutorialManager),
+                          RaceCoachMark(
+                            controller: _controller,
+                            child: RacesList(
+                              controller: _controller,
+                              canEdit: widget.canEdit,
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                          ),
+                        ]),
+                  ),
                 )));
       },
     );

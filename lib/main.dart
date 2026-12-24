@@ -11,15 +11,10 @@ import 'core/services/splash_screen.dart';
 import 'core/services/event_bus.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'core/services/auth_service.dart';
-import 'core/repositories/i_database_connection_provider.dart';
-import 'core/services/database_write_bus.dart';
+import 'coach/race_screen/controller/race_screen_controller.dart';
+import 'coach/races_screen/controller/races_controller.dart';
+import 'shared/models/database/master_race.dart';
 import 'core/services/sync_service.dart';
-import 'core/services/remote_api_client.dart';
-import 'core/services/supabase_remote_sync_client.dart';
-import 'core/services/connectivity_sync_service.dart';
-import 'core/services/i_sync_service.dart';
-import 'core/services/service_locator.dart';
 
 /// EventBus provider wrapper for global event management
 class EventBusProvider extends ChangeNotifier {
@@ -33,10 +28,6 @@ class EventBusProvider extends ChangeNotifier {
 
 // Production app entry point
 void main() async {
-  // Must be initialized before dotenv.load() — flutter_dotenv 6.x requires
-  // the binding to be ready before it can read from rootBundle.
-  final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
-  FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
   await _initializeApp();
 }
 
@@ -60,40 +51,26 @@ Future<void> _initializeApp() async {
 }
 
 void _runApp() async {
+  // Initialize Flutter binding
+  WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+
   // Set preferred orientations
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
 
-  // Initialize the service locator (registers repos, write bus, etc.)
-  await ServiceLocator.initialize();
-
-  // Initialize Supabase eagerly so it is ready before any screen is reached.
-  final remoteApi = RemoteApiClient();
-  await remoteApi.init();
-  final authService = AuthService(remoteApi: remoteApi);
-
-  // Wire up concrete service instances once at startup
-  final syncService = SyncService(
-    db: ServiceLocator.get<IDatabaseConnectionProvider>(),
-    remote: remoteApi,
-    syncClient: SupabaseRemoteSyncClient(remote: remoteApi),
-    auth: authService,
-  );
-  final connectivitySyncService = ConnectivitySyncService(
-    sync: syncService,
-    auth: authService,
-    writeStream: ServiceLocator.get<DatabaseWriteBus>().writes,
-  );
-  connectivitySyncService.start();
-
   runApp(
     MultiProvider(
       providers: [
-        Provider<ISyncService>.value(value: syncService),
-        Provider<ConnectivitySyncService>.value(value: connectivitySyncService),
         ChangeNotifierProvider(create: (context) => EventBusProvider()),
+        ChangeNotifierProvider(
+          create: (context) => RaceController(
+              masterRace: MasterRace.getInstance(0),
+              parentController: RacesController()),
+        ),
+        ChangeNotifierProvider(create: (context) => RacesController()),
       ],
       child: const MyApp(),
     ),
@@ -102,7 +79,7 @@ void _runApp() async {
   // Kick off a background sync shortly after startup
   WidgetsBinding.instance.addPostFrameCallback((_) async {
     try {
-      await syncService.syncAll();
+      await SyncService.instance.syncAll();
     } catch (_) {}
   });
 }

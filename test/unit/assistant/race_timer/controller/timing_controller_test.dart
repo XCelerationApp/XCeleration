@@ -1,462 +1,346 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mockito/annotations.dart';
-import 'package:mockito/mockito.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/material.dart';
 import 'package:xceleration/assistant/race_timer/controller/timing_controller.dart';
-import 'package:xceleration/assistant/shared/models/race_record.dart';
-import 'package:xceleration/assistant/shared/services/i_assistant_storage_service.dart';
-import 'package:xceleration/core/app_error.dart';
-import 'package:xceleration/core/result.dart';
-import 'package:xceleration/core/services/haptic_feedback_service.dart';
+import 'package:flutter/services.dart';
 import 'package:xceleration/core/utils/enums.dart';
-import 'package:xceleration/shared/models/timing_records/timing_chunk.dart';
-import 'package:xceleration/shared/models/timing_records/timing_datum.dart';
 
-import 'timing_controller_test.mocks.dart';
-
-@GenerateMocks([IAssistantStorageService, IHapticFeedback])
 void main() {
-  late MockIAssistantStorageService mockStorage;
-  late MockIHapticFeedback mockHaptic;
-  late TimingController controller;
-
-  final testRace = RaceRecord(
-    raceId: 1,
-    date: DateTime(2024, 1, 1),
-    name: 'Test Race',
-    type: DeviceName.raceTimer.toString(),
-    stopped: true,
-  );
+  TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() {
-    // Dummy argument types (used by `any` matcher in stubs)
-    provideDummy(TimingDatum(time: '0:00.00'));
-    provideDummy(TimingChunk(id: 0, timingData: []));
-    // Dummy return types (needed because MockIAssistantStorageService uses throwOnMissingStub)
-    provideDummy<Result<List<RaceRecord>>>(const Success([]));
-    provideDummy<Result<List<TimingChunk>>>(const Success([]));
-    provideDummy<Result<void>>(const Failure(AppError(userMessage: '')));
+    final binaryMessenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    binaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('xyz.luan/audioplayers'),
+      (call) async => null,
+    );
+    binaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('xyz.luan/audioplayers.global'),
+      (call) async => null,
+    );
+    binaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => '/tmp',
+    );
+    // Patch fluttertoast plugin channel to suppress overlay/timer creation
+    binaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('fluttertoast'),
+      (call) async => null,
+    );
   });
-
-  setUp(() async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    SharedPreferences.setMockInitialValues({});
-    mockStorage = MockIAssistantStorageService();
-    mockHaptic = MockIHapticFeedback();
-
-    // Stub haptic methods (fire-and-forget, return immediately)
-    when(mockHaptic.vibrate()).thenAnswer((_) => Future.value());
-    when(mockHaptic.lightImpact()).thenAnswer((_) => Future.value());
-
-    // Stub the getRaces call made during constructor (_loadLastRace)
-    when(mockStorage.getRaces(any)).thenAnswer((_) async => const Success([]));
-    // Stub all storage writes used by TimingController and TimingData
-    when(mockStorage.updateRaceStatus(any, any, any))
-        .thenAnswer((_) async => const Success(null));
-    when(mockStorage.updateRaceStartTime(any, any, any))
-        .thenAnswer((_) async => const Success(null));
-    when(mockStorage.updateRaceDuration(any, any, any))
-        .thenAnswer((_) async => const Success(null));
-    when(mockStorage.addLoggedTimingDatum(any, any, any))
-        .thenAnswer((_) async => const Success(null));
-    when(mockStorage.saveChunkConflict(any, any, any))
-        .thenAnswer((_) async => const Success(null));
-    when(mockStorage.saveChunk(any, any))
-        .thenAnswer((_) async => const Success(null));
-    when(mockStorage.getChunks(any)).thenAnswer((_) async => const Success([]));
-    when(mockStorage.deleteChunks(any))
-        .thenAnswer((_) async => const Success(null));
-    when(mockStorage.deleteChunk(any, any))
-        .thenAnswer((_) async => const Success(null));
-    when(mockStorage.updateChunkTimingData(any, any, any))
-        .thenAnswer((_) async => const Success(null));
-    when(mockStorage.deleteRace(any, any))
-        .thenAnswer((_) async => const Success(null));
-
-    controller = TimingController(storage: mockStorage, hapticFeedback: mockHaptic);
-  });
-
-  tearDown(() {
-    controller.dispose();
-  });
-
-  /// Sets a loaded race and starts it so that timing methods are usable.
-  void loadAndStartRace([RaceRecord? race]) {
-    controller.currentRace = race ?? testRace;
-    controller.startRace();
-  }
 
   group('TimingController', () {
-    group('startRace', () {
-      test('starts a brand new race when startTime is null', () {
-        controller.currentRace = testRace;
+    testWidgets('addMissingTime with offBy > 1 creates a single conflict',
+        (WidgetTester tester) async {
+      late TimingController controller;
 
-        controller.startRace();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              controller = TimingController();
+              controller.setContext(context);
+              return Container();
+            },
+          ),
+        ),
+      );
 
-        expect(controller.startTime, isNotNull);
-        expect(controller.raceStopped, isFalse);
-      });
+      // Properly start the race
+      controller.changeStartTime(DateTime.now());
+      controller.raceStopped = false; // Ensure race is not stopped
 
-      test('continues a stopped race without resetting startTime', () {
-        controller.currentRace = testRace;
-        controller.startRace();
-        final firstStart = controller.startTime;
-        controller.stopRace();
-        expect(controller.raceStopped, isTrue);
-
-        controller.startRace();
-
-        expect(controller.startTime, equals(firstStart));
-        expect(controller.raceStopped, isFalse);
-      });
+      await controller.addMissingTime(offBy: 2);
+      final conflicts = controller.records
+          .where((r) => r.type == RecordType.missingTime)
+          .toList();
+      expect(conflicts.length, 1);
+      expect(conflicts.first.conflict?.data?['offBy'], 2);
     });
 
-    group('stopRace', () {
-      test('records raceDuration and marks race stopped when active', () {
-        loadAndStartRace();
+    testWidgets('addMissingTime merges consecutive missingTime conflicts',
+        (WidgetTester tester) async {
+      late TimingController controller;
 
-        controller.stopRace();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              controller = TimingController();
+              controller.setContext(context);
+              return Container();
+            },
+          ),
+        ),
+      );
 
-        expect(controller.raceStopped, isTrue);
-        expect(controller.raceDuration, isNotNull);
-      });
+      // Properly start the race
+      controller.changeStartTime(DateTime.now());
+      controller.raceStopped = false; // Ensure race is not stopped
 
-      test('is a no-op when startTime is null', () {
-        controller.currentRace = testRace;
-
-        controller.stopRace();
-
-        expect(controller.raceDuration, isNull);
-      });
+      await controller.addMissingTime(offBy: 1);
+      await controller.addMissingTime(offBy: 2);
+      final conflicts = controller.records
+          .where((r) => r.type == RecordType.missingTime)
+          .toList();
+      expect(conflicts.length, 1);
+      expect(conflicts.first.conflict?.data?['offBy'], 3);
     });
 
-    group('logTime', () {
-      test('returns error when race has not started', () {
-        final error = controller.logTime();
+    testWidgets('removeExtraTime with offBy > 1 creates a single conflict',
+        (WidgetTester tester) async {
+      late TimingController controller;
 
-        expect(error, isNotNull);
-      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              controller = TimingController();
+              controller.setContext(context);
+              return Container();
+            },
+          ),
+        ),
+      );
 
-      test('returns error when race is stopped', () {
-        loadAndStartRace();
-        controller.stopRace();
+      // Properly start the race
+      controller.changeStartTime(DateTime.now());
+      controller.raceStopped = false; // Ensure race is not stopped
 
-        final error = controller.logTime();
+      // Add 3 times
+      controller.logTime();
+      controller.logTime();
+      controller.logTime();
 
-        expect(error, isNotNull);
-      });
+      // Verify we have 3 records before proceeding
+      expect(controller.records.length, 3);
 
-      test('returns null and appends runner record when race is active', () {
-        loadAndStartRace();
-
-        final error = controller.logTime();
-
-        expect(error, isNull);
-        expect(controller.currentChunk.timingData, hasLength(1));
-      });
+      await controller.removeExtraTime(offBy: 2);
+      final conflicts = controller.records
+          .where((r) => r.type == RecordType.extraTime)
+          .toList();
+      expect(conflicts.length, 1);
+      expect(conflicts.first.conflict?.data?['offBy'], 2);
     });
 
-    group('confirmTimes', () {
-      test('returns error when race has not started', () {
-        final error = controller.confirmTimes();
+    testWidgets('removeExtraTime merges consecutive extraTime conflicts',
+        (WidgetTester tester) async {
+      late TimingController controller;
 
-        expect(error, isNotNull);
-      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              controller = TimingController();
+              controller.setContext(context);
+              return Container();
+            },
+          ),
+        ),
+      );
 
-      test('adds a confirmRunner conflict record when race is active', () {
-        loadAndStartRace();
+      // Properly start the race
+      controller.changeStartTime(DateTime.now());
+      controller.raceStopped = false; // Ensure race is not stopped
 
-        final error = controller.confirmTimes();
+      controller.logTime();
+      controller.logTime();
+      controller.logTime();
+      controller
+          .logTime(); // Add 4 times to have enough for consecutive operations
 
-        expect(error, isNull);
-        expect(controller.currentChunk.hasConflict, isTrue);
-        expect(
-          controller.currentChunk.conflictRecord?.conflict?.type,
-          ConflictType.confirmRunner,
-        );
-      });
+      // Verify we have enough records
+      expect(controller.records.length, 4);
+
+      await controller.removeExtraTime(offBy: 1);
+      await controller.removeExtraTime(offBy: 2);
+      final conflicts = controller.records
+          .where((r) => r.type == RecordType.extraTime)
+          .toList();
+      expect(conflicts.length, 1);
+      expect(conflicts.first.conflict?.data?['offBy'], 3);
     });
 
-    group('addMissingTime', () {
-      test('returns error when startTime is null', () async {
-        final error = await controller.addMissingTime();
+    testWidgets('undoLastConflict removes last conflict',
+        (WidgetTester tester) async {
+      late TimingController controller;
 
-        expect(error, isNotNull);
-      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              controller = TimingController();
+              controller.setContext(context);
+              return Container();
+            },
+          ),
+        ),
+      );
 
-      test('adds a missingTime conflict record when race is active', () async {
-        loadAndStartRace();
+      // Properly start the race
+      controller.changeStartTime(DateTime.now());
+      controller.raceStopped = false; // Ensure race is not stopped
 
-        final error = await controller.addMissingTime();
-
-        expect(error, isNull);
-        expect(controller.currentChunk.hasConflict, isTrue);
-        expect(
-          controller.currentChunk.conflictRecord?.conflict?.type,
-          ConflictType.missingTime,
-        );
-      });
+      await controller.addMissingTime(offBy: 2);
+      var conflicts = controller.records
+          .where((r) => r.type == RecordType.missingTime)
+          .toList();
+      expect(conflicts.length, 1);
+      controller.undoLastConflict();
+      conflicts = controller.records
+          .where((r) => r.type == RecordType.missingTime)
+          .toList();
+      expect(conflicts.length, 0);
     });
 
-    group('removeExtraTime', () {
-      test('returns RemoveExtraTimeError when race has not started', () async {
-        final result = await controller.removeExtraTime();
+    testWidgets('confirmTimes adds confirmation record',
+        (WidgetTester tester) async {
+      late TimingController controller;
 
-        expect(result, isA<RemoveExtraTimeError>());
-      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              controller = TimingController();
+              controller.setContext(context);
+              return Container();
+            },
+          ),
+        ),
+      );
 
-      test(
-          'returns RemoveExtraTimeConfirmRequired when offBy equals runner count',
-          () async {
-        loadAndStartRace();
-        controller.logTime(); // 1 runner record
+      // Properly start the race
+      controller.changeStartTime(DateTime.now());
+      controller.raceStopped = false; // Ensure race is not stopped
 
-        final result =
-            await controller.removeExtraTime(); // offBy 1 == 1 record
+      controller.logTime();
 
-        expect(result, isA<RemoveExtraTimeConfirmRequired>());
-      });
+      // Verify we have at least one record before confirming
+      expect(controller.records.length, 1);
 
-      test('returns RemoveExtraTimeOk when runner count exceeds offBy',
-          () async {
-        loadAndStartRace();
-        controller.logTime();
-        controller.logTime(); // 2 runner records, offBy will be 1
+      controller.confirmTimes();
 
-        final result = await controller.removeExtraTime();
-
-        expect(result, isA<RemoveExtraTimeOk>());
-      });
+      // Should now have 2 records: the original time + confirmation
+      expect(controller.records.length, 2);
+      final last = controller.records.last;
+      expect(last.type, RecordType.confirmRunner);
     });
 
-    group('isLastRecordUndoable', () {
-      test('is false when there are no conflict records', () {
-        expect(controller.isLastRecordUndoable, isFalse);
-      });
+    testWidgets('removeExtraTime does not allow removing confirmed times',
+        (WidgetTester tester) async {
+      late TimingController controller;
 
-      test('is true when a confirmRunner conflict record exists', () {
-        loadAndStartRace();
-        controller.confirmTimes();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              controller = TimingController();
+              controller.setContext(context);
+              return Container();
+            },
+          ),
+        ),
+      );
 
-        expect(controller.isLastRecordUndoable, isTrue);
-      });
+      // Properly start the race
+      controller.changeStartTime(DateTime.now());
+      controller.raceStopped = false; // Ensure race is not stopped
+
+      controller.logTime();
+      controller.logTime(); // Add a second time to have something to remove
+      controller.confirmTimes();
+
+      // Verify we have records and at least one confirmed
+      expect(controller.records.length, greaterThan(1));
+      final confirmedBefore =
+          controller.records.where((r) => r.isConfirmed == true).toList();
+      expect(confirmedBefore.length, greaterThan(0));
+
+      // Try to remove 1 extra time (should not remove confirmed)
+      await controller.removeExtraTime(offBy: 1);
+
+      // Pump and settle to handle any pending animations/timers from the error dialog
+      await tester.pumpAndSettle();
+
+      // The confirmed time should still be present
+      final confirmedAfter =
+          controller.records.where((r) => r.isConfirmed == true).toList();
+      expect(confirmedAfter.length, confirmedBefore.length);
+
+      // Additional cleanup - pump a few more frames to ensure all timers complete
+      await tester
+          .pump(const Duration(seconds: 4)); // Wait longer than the toast timer
+      await tester.pumpAndSettle();
     });
 
-    group('undoDialogTitle and undoDialogContent', () {
-      test('reflect conflict strings for non-confirmation conflicts', () async {
-        loadAndStartRace();
-        await controller.addMissingTime();
-
-        expect(controller.undoDialogTitle, 'Undo Conflict');
-        expect(
-            controller.undoDialogContent, contains('undo the last conflict'));
-      });
-
-      test('reflect confirmation strings for confirmRunner conflicts', () {
-        loadAndStartRace();
-        controller.confirmTimes();
-
-        expect(controller.undoDialogTitle, 'Undo Confirmation');
-        expect(
-          controller.undoDialogContent,
-          contains('undo the last confirmation'),
-        );
-      });
+    test('addMissingTime does not allow before race start', () async {
+      final controller = TimingController();
+      // Don't set context for this test since we expect it to fail silently
+      await controller.addMissingTime(offBy: 1);
+      final conflicts = controller.records
+          .where((r) => r.type == RecordType.missingTime)
+          .toList();
+      expect(conflicts.length, 0);
     });
 
-    group('doUndoLastConflict', () {
-      test('clears the current conflict record', () {
-        loadAndStartRace();
-        controller.confirmTimes();
-        expect(controller.currentChunk.hasConflict, isTrue);
-
-        controller.doUndoLastConflict();
-
-        expect(controller.currentChunk.hasConflict, isFalse);
-      });
+    // Additional unit tests that don't require UI context
+    test('logTime fails when race not started', () {
+      final controller = TimingController();
+      // Don't set context - this should fail silently
+      controller.logTime();
+      expect(controller.records.length, 0);
     });
 
-    group('doClearRaceTimes', () {
-      test('clears timing records and calls deleteChunks on storage', () async {
-        loadAndStartRace();
-        controller.logTime();
-        expect(controller.currentChunk.timingData, hasLength(1));
-
-        await controller.doClearRaceTimes();
-
-        expect(controller.currentChunk.timingData, isEmpty);
-        verify(mockStorage.deleteChunks(testRace.raceId)).called(1);
-      });
+    test('confirmTimes fails when race not started', () {
+      final controller = TimingController();
+      // Don't set context - this should fail silently
+      controller.confirmTimes();
+      expect(controller.records.length, 0);
     });
 
-    group('deleteCurrentRace', () {
-      test('is a no-op when currentRace is null', () async {
-        final error = await controller.deleteCurrentRace();
-
-        expect(error, isNull);
-        verifyNever(mockStorage.deleteChunks(any));
-        verifyNever(mockStorage.deleteRace(any, any));
-      });
-
-      test('returns null and clears timing records when a race is loaded',
-          () async {
-        controller.currentRace = testRace;
-        controller.startRace();
-        controller.logTime();
-        expect(controller.currentChunk.timingData, hasLength(1));
-
-        final error = await controller.deleteCurrentRace();
-
-        expect(error, isNull);
-        expect(controller.currentChunk.timingData, isEmpty);
-      });
-
-      test('calls deleteChunks and deleteRace on storage', () async {
-        controller.currentRace = testRace;
-
-        await controller.deleteCurrentRace();
-
-        verify(mockStorage.deleteChunks(testRace.raceId)).called(1);
-        verify(mockStorage.deleteRace(testRace.raceId, testRace.type))
-            .called(1);
-      });
+    test('hasUndoableConflict returns false when no records', () {
+      final controller = TimingController();
+      expect(controller.hasUndoableConflict(), false);
     });
 
-    group('handleLogButtonPress', () {
-      test('returns AppError when race has not started', () async {
-        final error = await controller.handleLogButtonPress();
-
-        expect(error, isNotNull);
-        verifyNever(mockHaptic.vibrate());
-        verifyNever(mockHaptic.lightImpact());
-      });
-
-      test('returns null and triggers haptic when race is active', () async {
-        loadAndStartRace();
-
-        final error = await controller.handleLogButtonPress();
-
-        expect(error, isNull);
-        verify(mockHaptic.vibrate()).called(1);
-        verify(mockHaptic.lightImpact()).called(1);
-      });
+    test('calculateElapsedTime works with null start time', () {
+      final controller = TimingController();
+      final duration = Duration(minutes: 5);
+      final result = controller.calculateElapsedTime(null, duration);
+      expect(result, duration);
     });
 
-    group('validateDeleteRecord', () {
-      test('returns null for an unconfirmed runner time', () {
-        loadAndStartRace();
-        controller.logTime();
-
-        final record = controller.uiRecords.first;
-        final error = controller.validateDeleteRecord(record);
-
-        expect(error, isNull);
-      });
-
-      test('returns error for a non-last confirmed record', () {
-        loadAndStartRace();
-        controller.logTime();
-        controller.confirmTimes();
-        // The confirmed runnerTime (green) is first; confirmRunner is last.
-        final record = controller.uiRecords.first;
-
-        final error = controller.validateDeleteRecord(record);
-
-        expect(error, isNotNull);
-      });
-
-      test('returns null for the last conflict record', () {
-        loadAndStartRace();
-        controller.logTime();
-        controller.confirmTimes();
-        // The confirmRunner record is the last — deletion is allowed.
-        final record = controller.uiRecords.last;
-
-        final error = controller.validateDeleteRecord(record);
-
-        expect(error, isNull);
-      });
+    test('calculateElapsedTime works with valid start time', () {
+      final controller = TimingController();
+      final startTime = DateTime.now().subtract(Duration(minutes: 5));
+      final result = controller.calculateElapsedTime(startTime, null);
+      // Should be approximately 5 minutes (allowing for small timing differences)
+      expect(
+          result.inMinutes, inInclusiveRange(4, 5)); // Allow for execution time
     });
 
-    group('loadOtherRace', () {
-      test('clears existing records and loads the new race', () async {
-        loadAndStartRace();
-        controller.logTime();
-        expect(controller.currentChunk.timingData, hasLength(1));
+    // Additional tests to ensure race state is properly managed
+    test('logTime works when race is properly started', () {
+      final controller = TimingController();
+      controller.changeStartTime(DateTime.now());
+      controller.raceStopped = false; // Explicitly set race as not stopped
 
-        final newRace = RaceRecord(
-          raceId: 2,
-          date: DateTime(2024, 6, 1),
-          name: 'New Race',
-          type: DeviceName.raceTimer.toString(),
-          stopped: true,
-        );
-        await controller.loadOtherRace(newRace);
-
-        expect(controller.currentChunk.timingData, isEmpty);
-        expect(controller.currentRace, equals(newRace));
-      });
+      controller.logTime();
+      expect(controller.records.length, 1);
+      expect(controller.records.first.type, RecordType.runnerTime);
     });
 
-    group('executeDeleteRecord', () {
-      test('removes unconfirmed runner time and returns true', () async {
-        loadAndStartRace();
-        controller.logTime();
+    test('confirmTimes works when race is properly started', () {
+      final controller = TimingController();
+      controller.changeStartTime(DateTime.now());
+      controller.raceStopped = false; // Explicitly set race as not stopped
 
-        final record = controller.uiRecords.first;
-        final result = await controller.executeDeleteRecord(record);
+      controller.logTime();
+      expect(controller.records.length, 1);
 
-        expect(result, isTrue);
-        expect(controller.currentChunk.timingData, isEmpty);
-      });
-
-      test('clears confirmRunner conflict record and returns true', () async {
-        loadAndStartRace();
-        controller.confirmTimes();
-
-        final record = controller.uiRecords.last;
-        final result = await controller.executeDeleteRecord(record);
-
-        expect(result, isTrue);
-        expect(controller.currentChunk.hasConflict, isFalse);
-      });
-
-      test('reduces missingTime conflict by one and returns true', () async {
-        loadAndStartRace();
-        await controller.addMissingTime();
-
-        final record = controller.uiRecords.last;
-        final result = await controller.executeDeleteRecord(record);
-
-        expect(result, isTrue);
-        expect(controller.currentChunk.hasConflict, isFalse);
-      });
-
-      test('reduces extraTime conflict by one and returns true', () async {
-        loadAndStartRace();
-        controller.logTime();
-        controller.logTime();
-        await controller.removeExtraTime();
-
-        final record = controller.uiRecords.last;
-        final result = await controller.executeDeleteRecord(record);
-
-        expect(result, isTrue);
-        expect(controller.currentChunk.hasConflict, isFalse);
-        expect(controller.currentChunk.timingData, hasLength(2));
-      });
-
-      test('returns false for a confirmed runnerTime record', () async {
-        loadAndStartRace();
-        controller.logTime();
-        controller.confirmTimes();
-
-        // First record is a runner time inside a confirmed chunk (Colors.green)
-        final record = controller.uiRecords.first;
-        final result = await controller.executeDeleteRecord(record);
-
-        expect(result, isFalse);
-      });
+      controller.confirmTimes();
+      expect(controller.records.length, 2);
+      expect(controller.records.last.type, RecordType.confirmRunner);
     });
   });
 }

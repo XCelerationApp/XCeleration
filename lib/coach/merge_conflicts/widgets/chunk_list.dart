@@ -1,32 +1,26 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import '../../../core/utils/enums.dart';
 import '../controller/merge_conflicts_controller.dart';
 import 'runner_time_record.dart';
 import 'header_widgets.dart';
 import 'resolve_conflict_button.dart';
-import 'package:xceleration/coach/merge_conflicts/models/ui_chunk.dart';
+import 'package:xceleration/coach/merge_conflicts/utils/timing_data_converter.dart';
 
 class ChunkList extends StatelessWidget {
-  const ChunkList({super.key});
+  final MergeConflictsController controller;
+  const ChunkList({super.key, required this.controller});
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<MergeConflictsController>(
-      builder: (context, controller, _) {
-        final chunks = controller.uiChunks;
-        return ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: chunks.length,
-          itemBuilder: (context, index) => ChunkItem(
-            key: ValueKey(chunks[index].chunkId),
+    return Column(
+      children: [
+        for (int index = 0; index < controller.uiChunks.length; index++)
+          ChunkItem(
             index: index,
-            chunk: chunks[index],
+            chunk: controller.uiChunks[index],
             controller: controller,
           ),
-        );
-      },
+      ],
     );
   }
 }
@@ -71,8 +65,14 @@ class _ChunkItemState extends State<ChunkItem> {
                 startTime: previousChunkEndTime,
                 endTime: widget.chunk.endTime,
                 offBy: widget.chunk.conflict.offBy,
-                removedCount: widget.chunk.removedCount,
-                enteredCount: widget.chunk.enteredCount,
+                removedCount: chunkType == ConflictType.extraTime
+                    ? widget.chunk.originalTimingDataLength -
+                        widget.chunk.times.length
+                    : 0,
+                enteredCount: chunkType == ConflictType.missingTime
+                    ? widget.chunk.originalTimingDataLength -
+                        widget.chunk.times.length
+                    : 0,
               ),
             if (chunkType == ConflictType.confirmRunner)
               ConfirmHeader(confirmTime: widget.chunk.endTime),
@@ -85,19 +85,19 @@ class _ChunkItemState extends State<ChunkItem> {
                 chunkIndex: entry.key,
               );
             }),
-            // Add resolve button for unresolved conflict types
+            // Add resolve button for all conflict types
             if (chunkType == ConflictType.extraTime ||
                 chunkType == ConflictType.missingTime)
               Padding(
                 padding: const EdgeInsets.only(top: 16),
                 child: ResolveConflictButton(
-                  isResolved: widget.chunk.isResolvedLocally,
-                  onResolve: () async {
+                  conflictType: chunkType,
+                  offBy: widget.chunk.conflict.offBy,
+                  onResolve: () {
                     if (chunkType == ConflictType.extraTime) {
-                      await widget.controller
-                          .resolveExtraTimeConflict(widget.index);
+                      widget.controller.resolveExtraTimeConflict(widget.index);
                     } else if (chunkType == ConflictType.missingTime) {
-                      await widget.controller
+                      widget.controller
                           .resolveMissingTimeConflict(widget.index);
                     }
                   },

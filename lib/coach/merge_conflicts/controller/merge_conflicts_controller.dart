@@ -1,10 +1,4 @@
-import 'package:xceleration/coach/merge_conflicts/models/conflict_time.dart';
-import 'package:xceleration/coach/merge_conflicts/models/ui_chunk.dart';
-import 'package:xceleration/coach/merge_conflicts/models/ui_record.dart';
-import 'package:xceleration/coach/merge_conflicts/utils/merge_conflicts_utils.dart';
-import 'package:xceleration/coach/merge_conflicts/utils/timing_data_converter.dart' show CoachTimingDataConverter;
-import 'package:xceleration/core/app_error.dart';
-import 'package:xceleration/core/services/post_frame_callback_scheduler.dart';
+import 'package:xceleration/coach/merge_conflicts/utils/timing_data_converter.dart';
 import 'package:xceleration/core/utils/index.dart';
 import 'package:xceleration/shared/models/database/master_race.dart';
 import 'package:xceleration/shared/models/database/race_runner.dart';
@@ -14,183 +8,39 @@ import 'package:xceleration/shared/models/timing_records/timing_datum.dart';
 
 import '../../../core/utils/enums.dart';
 import 'package:flutter/material.dart';
+import '../../../core/components/dialog_utils.dart';
 
 class MergeConflictsController with ChangeNotifier {
   late final MasterRace masterRace;
   late final List<TimingChunk> timingChunks;
   late List<RaceRunner> raceRunners;
   Map<int, dynamic> selectedTimes = {};
-
-  /// Widget registers this to handle auto-close navigation.
-  VoidCallback? onReadyToClose;
-
-  // Cache UI chunks to preserve controller state across rebuilds
-  List<UIChunk>? _cachedUIChunks;
-  bool _needsUIRebuild = true;
-
-  late final IPostFrameCallbackScheduler _scheduler;
-
-  /// Force UI rebuild (used by UIChunk when records change)
-  void invalidateUICache() {
-    _needsUIRebuild = true;
-  }
+  BuildContext? _context;
 
   MergeConflictsController({
     required this.masterRace,
     required this.timingChunks,
     required this.raceRunners,
-    IPostFrameCallbackScheduler? scheduler,
-  }) : _scheduler = scheduler ?? WidgetsBindingAdapter();
+  });
 
-  List<UIChunk> get uiChunks {
-    // Cache the UI chunks to preserve controller state across rebuilds
-    if (_cachedUIChunks == null ||
-        _cachedUIChunks!.length != timingChunks.length ||
-        _needsUIRebuild) {
-      _cachedUIChunks =
-          CoachTimingDataConverter.convertToUIChunks(timingChunks, raceRunners);
-      _needsUIRebuild = false;
-    }
-    return _cachedUIChunks!;
+  void setContext(BuildContext context) {
+    _context = context;
+  }
+
+  List<UIChunk> get uiChunks =>
+      TimingDataConverter.convertToUIChunks(timingChunks, raceRunners, this);
+
+  BuildContext get context {
+    assert(_context != null,
+        'Context not set in MergeConflictsController. Call setContext() first.');
+    return _context!;
   }
 
   void initState() {
     consolidateConfirmedTimes();
   }
 
-  bool removeExtraTime(int chunkId, int recordIndex) {
-    final chunkIndex = timingChunks.indexWhere((c) => c.id == chunkId);
-    if (chunkIndex == -1) {
-      return false;
-    }
-    final chunk = timingChunks[chunkIndex];
-    if (!chunk.hasConflict ||
-        chunk.conflictRecord == null ||
-        chunk.conflictRecord!.conflict == null ||
-        chunk.conflictRecord!.conflict!.type != ConflictType.extraTime) {
-      return false;
-    }
-
-    if (recordIndex >= 0 && recordIndex < chunk.timingData.length) {
-      chunk.timingData.removeAt(recordIndex);
-
-      // Update the conflict's offBy count
-      final conflict = chunk.conflictRecord!.conflict!;
-      if (conflict.offBy > 0) {
-        conflict.offBy--;
-
-        // Note: Don't auto-convert to confirmRunner when offBy reaches 0
-        // User should explicitly click "Resolve Conflict" to resolve extra time conflicts
-      }
-
-      _needsUIRebuild = true;
-      notifyListeners();
-      return true;
-    }
-    return false;
-  }
-
-  void notifyRegisteredListeners() {
-    super.notifyListeners();
-  }
-
-  /// Called by widget when user removes an extra time record from a UIChunk.
-  void removeExtraTimeRecord(int chunkId, int recordIndex) {
-    final uiChunk = _getUIChunk(chunkId);
-    if (uiChunk == null) return;
-    if (uiChunk.conflict.type != ConflictType.extraTime) return;
-    uiChunk.records.removeAt(recordIndex);
-    removeExtraTime(chunkId, recordIndex);
-  }
-
-  /// Called by widget when user submits a missing time.
-  Future<void> submitMissingTimeRecord(
-      int chunkId, int recordIndex, String newValue) async {
-    final uiChunk = _getUIChunk(chunkId);
-    if (uiChunk == null) return;
-    final record = uiChunk.records[recordIndex];
-    record.updateConflictTime(ConflictTime(
-      time: newValue,
-      isOriginallyTBD: record.isOriginallyTBD,
-      validationError: record.validationError,
-    ));
-    if (uiChunk.isResolvedLocally) {
-      await syncChunkToBackendAndCheckResolution(uiChunk);
-    } else {
-      notifyListeners();
-    }
-  }
-
-  /// Called by widget on text change in a missing time field.
-  void updateMissingTimeRecord(int chunkId, int recordIndex, String newValue) {
-    final uiChunk = _getUIChunk(chunkId);
-    if (uiChunk == null) return;
-    final record = uiChunk.records[recordIndex];
-    record.timeController.text = newValue;
-    final validationError =
-        _validateTimeInChunk(uiChunk, recordIndex, newValue);
-    record.updateConflictTime(ConflictTime(
-      time: newValue,
-      isOriginallyTBD: record.isOriginallyTBD,
-      validationError: validationError,
-    ));
-  }
-
-  /// Called by widget when user taps the insert TBD button.
-  void insertTbdAt(int chunkId, int recordIndex) {
-    final uiChunk = _getUIChunk(chunkId);
-    if (uiChunk == null) return;
-    if (uiChunk.conflict.type == ConflictType.confirmRunner) {
-      uiChunk.records.insert(
-        recordIndex,
-        UIRecord(
-          place: null,
-          runner: null,
-          initialTime: 'TBD',
-          isOriginallyTBD: true,
-          validationError: null,
-        ),
-      );
-      notifyListeners();
-      return;
-    }
-    // For missing time conflicts, move the first existing TBD to the target position
-    int? tbdIndex;
-    for (int i = 0; i < uiChunk.records.length; i++) {
-      if (uiChunk.records[i].timeController.text == 'TBD') {
-        tbdIndex = i;
-        break;
-      }
-    }
-    if (tbdIndex == null) return;
-    final tbdRecord = uiChunk.records.removeAt(tbdIndex);
-    uiChunk.records.insert(recordIndex, tbdRecord);
-    notifyListeners();
-  }
-
-  UIChunk? _getUIChunk(int chunkId) {
-    try {
-      return uiChunks.firstWhere((c) => c.chunkId == chunkId);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  String? _validateTimeInChunk(
-      UIChunk uiChunk, int recordIndex, String newValue) {
-    if (newValue.isNotEmpty &&
-        newValue != 'TBD' &&
-        TimeFormatter.loadDurationFromString(newValue) == null) {
-      return 'Invalid Time';
-    }
-    final contextTimes =
-        uiChunk.records.map((r) => r.timeController.text).toList();
-    contextTimes[recordIndex] = newValue;
-    return validateTimeInContext(contextTimes, recordIndex, uiChunk.endTime);
-  }
-
-  /// Manually resolve an extra time conflict for a specific chunk
-  Future<void> resolveExtraTimeConflict(int chunkIndex) async {
+  void removeExtraTime(int chunkIndex, int timeIndex) {
     if (chunkIndex < 0 || chunkIndex >= timingChunks.length) {
       return;
     }
@@ -203,7 +53,43 @@ class MergeConflictsController with ChangeNotifier {
       return;
     }
 
-    // Resolution is now checked in UI based on local state
+    // Remove the timing datum at the specified index
+    if (timeIndex >= 0 && timeIndex < chunk.timingData.length) {
+      chunk.timingData.removeAt(timeIndex);
+
+      // Update the conflict's offBy count
+      final conflict = chunk.conflictRecord!.conflict!;
+      if (conflict.offBy > 0) {
+        conflict.offBy--;
+      }
+
+      // Only notify listeners if context is still mounted
+      if (context.mounted) {
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Manually resolve an extra time conflict for a specific chunk
+  void resolveExtraTimeConflict(int chunkIndex) {
+    if (chunkIndex < 0 || chunkIndex >= timingChunks.length) {
+      return;
+    }
+
+    final chunk = timingChunks[chunkIndex];
+    if (!chunk.hasConflict ||
+        chunk.conflictRecord == null ||
+        chunk.conflictRecord!.conflict == null ||
+        chunk.conflictRecord!.conflict!.type != ConflictType.extraTime) {
+      return;
+    }
+
+    final conflict = chunk.conflictRecord!.conflict!;
+
+    // Only allow resolution if extra times have been removed (offBy is 0)
+    if (conflict.offBy > 0) {
+      return;
+    }
 
     // Convert to confirmRunner conflict
     chunk.conflictRecord = TimingDatum(
@@ -211,15 +97,17 @@ class MergeConflictsController with ChangeNotifier {
       conflict: Conflict(type: ConflictType.confirmRunner, offBy: 0),
     );
 
-    // Invalidate UI cache since conflict type changed
-    _needsUIRebuild = true;
-
     // Consolidate adjacent confirmRunner chunks after resolving the conflict
-    await consolidateConfirmedTimes();
+    consolidateConfirmedTimes();
+
+    // Only notify listeners if context is still mounted
+    if (context.mounted) {
+      notifyListeners();
+    }
   }
 
   /// Manually resolve a missing time conflict for a specific chunk
-  Future<void> resolveMissingTimeConflict(int chunkIndex) async {
+  void resolveMissingTimeConflict(int chunkIndex) {
     if (chunkIndex < 0 || chunkIndex >= timingChunks.length) {
       return;
     }
@@ -232,7 +120,12 @@ class MergeConflictsController with ChangeNotifier {
       return;
     }
 
-    // Resolution is now checked in UI based on local state
+    final conflict = chunk.conflictRecord!.conflict!;
+
+    // Only allow resolution if missing times have been filled (offBy is 0)
+    if (conflict.offBy > 0) {
+      return;
+    }
 
     // Convert to confirmRunner conflict
     chunk.conflictRecord = TimingDatum(
@@ -240,49 +133,13 @@ class MergeConflictsController with ChangeNotifier {
       conflict: Conflict(type: ConflictType.confirmRunner, offBy: 0),
     );
 
-    // Invalidate UI cache since conflict type changed
-    _needsUIRebuild = true;
-
     // Consolidate adjacent confirmRunner chunks after resolving the conflict
-    await consolidateConfirmedTimes();
-  }
+    consolidateConfirmedTimes();
 
-  /// Sync UIChunk records to backend and check for chunk resolution
-  Future<void> syncChunkToBackendAndCheckResolution(UIChunk uiChunk) async {
-    final chunkIndex = timingChunks.indexWhere((c) => c.id == uiChunk.chunkId);
-    if (chunkIndex == -1) {
-      return;
+    // Only notify listeners if context is still mounted
+    if (context.mounted) {
+      notifyListeners();
     }
-    final chunk = timingChunks[chunkIndex];
-
-    // Sync UI record times to backend - replace all timing data
-    chunk.timingData.clear();
-    chunk.timingData.addAll(
-        uiChunk.records.map((record) => TimingDatum(time: record.time)));
-
-    // Update conflict count for missing time conflicts
-    if (chunk.hasConflict &&
-        chunk.conflictRecord?.conflict?.type == ConflictType.missingTime) {
-      final conflict = chunk.conflictRecord!.conflict!;
-      // Recalculate offBy based on current TBD count
-      final tbdCount = uiChunk.records.where((r) => r.time == 'TBD').length;
-      conflict.offBy = tbdCount;
-
-      // Check if this chunk is now fully resolved
-      if (conflict.offBy == 0) {
-        Logger.d(
-            'MergeConflictsController: Chunk ${uiChunk.chunkId} synced and is now fully resolved, consolidating confirmed times');
-
-        // Consolidate confirmed times (merge adjacent confirmRunner chunks).
-        // consolidateConfirmedTimes() calls notifyListeners() internally, so
-        // we return early to avoid a redundant second rebuild.
-        await consolidateConfirmedTimes();
-        _needsUIRebuild = true;
-        return;
-      }
-    }
-
-    notifyListeners();
   }
 
   void submitMissingTime(int chunkIndex, int timeIndex, String newValue) {
@@ -316,33 +173,15 @@ class MergeConflictsController with ChangeNotifier {
         }
       }
 
-      // Check if this chunk is now fully resolved
-      if (chunk.hasConflict &&
-          chunk.conflictRecord?.conflict?.type == ConflictType.missingTime &&
-          chunk.conflictRecord!.conflict!.offBy == 0) {
-        // Consolidate confirmed times (merge adjacent confirmRunner chunks)
-        consolidateConfirmedTimes();
-
-        // Check if we now have one consolidated confirmed chunk and auto-close if so
-        if (!hasConflicts) {
-          _scheduler.addPostFrameCallback(() {
-            onReadyToClose?.call();
-          });
-          return; // Don't notify listeners since we're closing
-        }
+      // Only notify listeners if context is still mounted
+      if (context.mounted) {
+        notifyListeners();
       }
-
-      notifyListeners();
     }
   }
 
-  bool get hasConflicts {
-    if (timingChunks.length != 1) return true;
-    final chunk = timingChunks.first;
-    if (!chunk.hasConflict) return false;
-    // ConfirmRunner conflicts are resolved and mergeable
-    return chunk.conflictRecord!.conflict!.type != ConflictType.confirmRunner;
-  }
+  bool get hasConflicts =>
+      (timingChunks.length != 1 || timingChunks.first.hasConflict);
 
   bool get allConflictsResolved {
     // Check if any timing chunks still have TBD values
@@ -355,14 +194,13 @@ class MergeConflictsController with ChangeNotifier {
     return uiChunks.every((chunk) => chunk.hasValidTimeOrder);
   }
 
-  /// Returns an error if conflicts remain, or null if safe to close.
-  /// The widget is responsible for showing the error and handling navigation.
-  AppError? canClose() {
+  Future<void> returnMergedData() async {
     if (hasConflicts) {
-      return const AppError(
-          userMessage: 'All conflicts must be resolved before proceeding.');
+      DialogUtils.showErrorDialog(context,
+          message: 'All conflicts must be resolved before proceeding.');
+      return;
     }
-    return null;
+    Navigator.of(context).pop(timingChunks[0].timingData);
   }
 
   /// Consolidates adjacent confirmRunner chunks into a single chunk,
@@ -370,10 +208,6 @@ class MergeConflictsController with ChangeNotifier {
   Future<void> consolidateConfirmedTimes() async {
     // Process chunks to consolidate adjacent confirmRunner chunks
     _consolidateConfirmedChunks();
-
-    // Check for auto-close after consolidation
-    _checkForAutoClose();
-
     notifyListeners();
   }
 
@@ -404,6 +238,8 @@ class MergeConflictsController with ChangeNotifier {
           // Merge multiple consecutive chunks
           final mergedChunk = _mergeConsecutiveTimingChunks(consecutiveChunks);
           consolidatedChunks.add(mergedChunk);
+          Logger.d(
+              'Consolidated ${consecutiveChunks.length} consecutive confirmRunner chunks');
         } else {
           // Single chunk, keep as is
           consolidatedChunks.add(currentChunk);
@@ -428,16 +264,6 @@ class MergeConflictsController with ChangeNotifier {
     return chunk.conflictRecord?.conflict?.type == ConflictType.confirmRunner;
   }
 
-  /// Check if we should auto-close the conflict resolution screen
-  void _checkForAutoClose() {
-    if (allConflictsResolved && hasValidTimeOrder && timingChunks.length == 1) {
-      // Schedule auto-close for next frame to avoid dispose issues
-      _scheduler.addPostFrameCallback(() {
-        onReadyToClose?.call();
-      });
-    }
-  }
-
   /// Merge consecutive confirmRunner chunks efficiently
   TimingChunk _mergeConsecutiveTimingChunks(
       List<TimingChunk> consecutiveChunks) {
@@ -449,28 +275,18 @@ class MergeConflictsController with ChangeNotifier {
       return consecutiveChunks.first;
     }
 
-    // For merged chunks, keep a confirmRunner conflict record so they remain visible
-    // Only remove conflict record if there are no conflicts at all
-    final hasAnyConflicts = consecutiveChunks.any((chunk) => chunk.hasConflict);
-
     return TimingChunk(
-      id: -1,
-      conflictRecord: hasAnyConflicts
-          ? TimingDatum(
-              time: consecutiveChunks.last.conflictRecord!.time,
-              conflict: Conflict(type: ConflictType.confirmRunner))
-          : null,
+      conflictRecord: consecutiveChunks.last.conflictRecord,
       timingData: consecutiveChunks.expand((data) => data.timingData).toList(),
     );
   }
 
   Future<TimingChunk?> createNewResolvedChunk(List<String> times) async {
     if (!_validateUserTimes(times)) {
-      Logger.e('All time fields must be filled with valid times');
+      _showError('All time fields must be filled with valid times');
       return null;
     }
     return TimingChunk(
-        id: -1,
         timingData: times.map((time) => TimingDatum(time: time)).toList(),
         conflictRecord: TimingDatum(
             time: times.last,
@@ -482,6 +298,11 @@ class MergeConflictsController with ChangeNotifier {
     return times.isNotEmpty &&
         times.every((time) =>
             time.isNotEmpty && time != 'TBD' && TimeFormatter.isDuration(time));
+  }
+
+  void showSuccessMessage() {
+    DialogUtils.showSuccessDialog(context,
+        message: 'Successfully resolved conflict');
   }
 
   void updateSelectedTime(
@@ -501,6 +322,14 @@ class MergeConflictsController with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Helper method to show error dialogs consistently
+  void _showError(String message) {
+    Logger.e(message);
+    if (context.mounted) {
+      DialogUtils.showErrorDialog(context, message: message);
+    }
+  }
+
   /// Clear all data for testing purposes
   Future<void> clearAllData() async {
     try {
@@ -515,14 +344,17 @@ class MergeConflictsController with ChangeNotifier {
       Logger.d('All data cleared successfully');
       notifyListeners();
     } catch (e, stackTrace) {
-      Logger.e('Error clearing data: $e', error: e, stackTrace: stackTrace);
+      Logger.e('Error clearing data: $e',
+          context: context.mounted ? context : null,
+          error: e,
+          stackTrace: stackTrace);
       rethrow;
     }
   }
 
   @override
   void dispose() {
-    onReadyToClose = null;
+    _context = null;
     super.dispose();
   }
 }

@@ -1,185 +1,39 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:audioplayers/audioplayers.dart';
-import '../../../core/services/haptic_feedback_service.dart';
 import 'package:xceleration/assistant/race_timer/model/ui_record.dart';
-import 'package:xceleration/assistant/shared/models/race_record.dart';
-import 'package:xceleration/shared/models/timing_records/timing_chunk.dart';
 import '../../../core/utils/enums.dart';
 import '../model/timing_data.dart';
 import '../../../core/utils/logger.dart';
 import '../../../core/utils/time_formatter.dart';
+import '../../../core/components/dialog_utils.dart';
 import '../model/timing_utils.dart';
 import 'package:xceleration/shared/models/timing_records/conflict.dart';
 import 'package:xceleration/shared/models/timing_records/timing_datum.dart';
-import '../../../core/utils/sheet_utils.dart';
-import '../../../core/components/device_connection_widget.dart';
-import '../../../core/services/device_connection_service.dart';
-import '../../shared/widgets/other_races_sheet.dart';
-import '../../shared/services/i_assistant_storage_service.dart';
-import '../../shared/services/demo_race_generator.dart';
-import '../../../core/app_error.dart';
-import '../../../core/result.dart';
-
-sealed class RemoveExtraTimeResult {
-  const RemoveExtraTimeResult();
-}
-
-final class RemoveExtraTimeOk extends RemoveExtraTimeResult {
-  const RemoveExtraTimeOk();
-}
-
-final class RemoveExtraTimeError extends RemoveExtraTimeResult {
-  const RemoveExtraTimeError(this.error);
-  final AppError error;
-}
-
-final class RemoveExtraTimeConfirmRequired extends RemoveExtraTimeResult {
-  const RemoveExtraTimeConfirmRequired(this.offBy);
-  final int offBy;
-}
 
 class TimingController extends TimingData {
   final ScrollController scrollController = ScrollController();
-  final AudioPlayer? _audioPlayer;
-  final IAssistantStorageService _storage;
-  final IHapticFeedback _hapticFeedback;
+  late final AudioPlayer audioPlayer;
   bool isAudioPlayerReady = false;
+  BuildContext? _context;
 
-  TimingController({
-    required super.storage,
-    AudioPlayer? audioPlayer,
-    IHapticFeedback? hapticFeedback,
-  })  : _storage = storage,
-        _audioPlayer = audioPlayer,
-        _hapticFeedback = hapticFeedback ?? HapticFeedbackService() {
+  TimingController() : super() {
     _initializeControllers();
   }
 
+  void setContext(BuildContext context) {
+    _context = context;
+  }
+
   void _initializeControllers() {
-    if (_audioPlayer != null) {
-      _initAudioPlayer();
-    }
-    _loadLastRace();
-  }
-
-  Future<void> showOtherRaces(BuildContext context) async {
-    final result = await _storage.getRaces(DeviceName.raceTimer.toString());
-    if (!context.mounted) return;
-    final races = switch (result) {
-      Success(:final value) => value,
-      Failure() => <RaceRecord>[],
-    };
-
-    sheet(
-      context: context,
-      title: 'Other Races',
-      body: OtherRacesSheet(
-        races: races,
-        currentRace: currentRace,
-        onRaceSelected: loadOtherRace,
-        role: DeviceName.raceTimer,
-      ),
-    );
-  }
-
-  Future<void> _loadLastRace() async {
-    // Ensure demo race exists if no races are present
-    await DemoRaceGenerator.ensureDemoRaceExists(
-        DeviceName.raceTimer.toString());
-
-    final result = await _storage.getRaces(DeviceName.raceTimer.toString());
-    final races = switch (result) {
-      Success(:final value) => value,
-      Failure() => <RaceRecord>[],
-    };
-    if (races.isNotEmpty) {
-      _loadRace(races.last);
-    }
-  }
-
-  Future<void> showLoadRaceSheet(BuildContext context) async {
-    final devices = DeviceConnectionService.createDevices(
-      DeviceName.raceTimer,
-      DeviceType.browserDevice,
-    );
-    sheet(
-      context: context,
-      title: 'Load Race',
-      body: DeviceConnectionWidget(
-        devices: devices,
-        callback: () async {
-          final data = devices.coach?.data;
-          if (data == null) {
-            return;
-          }
-          late RaceRecord raceRecord;
-          try {
-            Logger.d('Received race data: $data');
-            raceRecord = RaceRecord.fromEncodedString(data,
-                type: DeviceName.raceTimer.toString());
-
-            Logger.d(
-                'Parsed race record: ${raceRecord.name}, date: ${raceRecord.date}');
-          } catch (e) {
-            Logger.e('Error parsing race data: $e');
-            return;
-          }
-          try {
-            await _storage.saveNewRace(raceRecord);
-            clearRecords();
-            // Also save an initial empty timing chunk for this race, so that the UI is ready for entry.
-            // (If a chunk with id 0 already exists, this will update it.)
-            await _storage.saveChunk(
-              raceRecord.raceId,
-              TimingChunk(id: 0, timingData: []),
-            );
-            _loadRace(raceRecord);
-          } catch (e) {
-            Logger.e('Error saving race: $e');
-          }
-        },
-      ),
-    );
-  }
-
-  Future<void> _loadRace(RaceRecord raceRecord) async {
-    currentRace = raceRecord;
-    startTime = raceRecord.startedAt;
-    raceDuration = raceRecord.duration;
-    raceStopped = raceRecord.stopped;
-    // Load timing chunks
-    final chunksResult = await _storage.getChunks(raceRecord.raceId);
-    final chunks = switch (chunksResult) {
-      Success(:final value) => value,
-      Failure() => <TimingChunk>[],
-    };
-
-    if (chunks.isNotEmpty) {
-      // Set the last chunk as current
-      currentChunk = chunks.last;
-      // Cache all previous chunks (all except the last one) in memory only
-      for (int i = 0; i < chunks.length - 1; i++) {
-        final chunkToCache = chunks[i];
-        // Cache in memory only, don't save to database during loading
-        cacheChunkInMemoryOnly(chunkToCache);
-      }
-    }
-    invalidateRecordsCache();
-    notifyListeners();
-  }
-
-  /// Loads a previous race and its timing records
-  Future<void> loadOtherRace(RaceRecord race) async {
-    clearRecords();
-
-    _loadRace(race);
+    audioPlayer = AudioPlayer();
+    _initAudioPlayer();
   }
 
   Future<void> _initAudioPlayer() async {
-    if (_audioPlayer == null) return;
     try {
-      await _audioPlayer.setReleaseMode(ReleaseMode.stop);
-      await _audioPlayer.setSource(AssetSource('sounds/click.mp3'));
+      await audioPlayer.setReleaseMode(ReleaseMode.stop);
+      await audioPlayer.setSource(AssetSource('sounds/click.mp3'));
       isAudioPlayerReady = true;
       notifyListeners();
     } catch (e) {
@@ -198,127 +52,172 @@ class TimingController extends TimingData {
   }
 
   void startRace() {
-    if (raceStopped && startTime != null) {
+    final hasStoppedRace = endTime != null && hasTimingData;
+
+    if (hasStoppedRace) {
       // Continue the race instead of starting a new one
       _continueRace();
+    } else if (hasTimingData) {
+      // Ask for confirmation before starting a new race
+      _showStartRaceDialog();
     } else {
       // Start a brand new race
-      _startRace();
+      _initializeNewRace();
     }
-  }
-
-  void _startRace() {
-    raceStopped = false;
-    startTime = DateTime.now();
-    raceDuration = null;
-    notifyListeners();
   }
 
   void _continueRace() {
-    if (!raceStopped) return;
-
+    if (endTime == null) return;
     raceStopped = false;
-    raceDuration = null;
     notifyListeners();
   }
 
-  /// Stops the race. Widget must show a confirmation dialog before calling this.
-  void stopRace() {
-    if (raceStopped == false && startTime != null) {
-      raceDuration = DateTime.now().difference(startTime!);
-      raceStopped = true;
+  Future<void> _showStartRaceDialog() async {
+    if (_context == null) return;
+
+    if (hasTimingData) {
+      final confirmed = await DialogUtils.showConfirmationDialog(
+        _context!,
+        title: 'Start a New Race',
+        content:
+            'Are you sure you want to start a new race? Doing so will clear the existing times.',
+      );
+      if (confirmed != true) return;
+      _initializeNewRace();
+    } else {
+      _initializeNewRace();
     }
   }
 
-  Future<AppError?> handleLogButtonPress() async {
-    final error = logTime();
-    if (error != null) return error;
+  Future<void> stopRace() async {
+    if (_context == null) return;
 
-    _hapticFeedback.vibrate();
-    _hapticFeedback.lightImpact();
+    final confirmed = await DialogUtils.showConfirmationDialog(_context!,
+        content: 'Are you sure you want to stop the race?',
+        title: 'Stop the Race');
+    if (confirmed != true) return;
+    _finalizeRace();
+  }
 
-    if (isAudioPlayerReady && _audioPlayer != null) {
-      _audioPlayer.stop().then((_) {
-        _audioPlayer.play(AssetSource('sounds/click.mp3'));
+  void _initializeNewRace() {
+    clearRecords();
+    changeStartTime(DateTime.now());
+    raceStopped = false;
+    notifyListeners();
+  }
+
+  void _finalizeRace() {
+    final currentStartTime = startTime;
+    if (raceStopped == false && currentStartTime != null) {
+      final now = DateTime.now();
+      final difference = now.difference(currentStartTime);
+
+      changeEndTime(difference);
+      raceStopped = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> handleLogButtonPress() async {
+    // Log the time first
+    logTime();
+
+    // Execute haptic feedback and audio playback without blocking the UI
+    HapticFeedback.vibrate();
+    HapticFeedback.lightImpact();
+
+    if (isAudioPlayerReady) {
+      // Play audio without awaiting
+      audioPlayer.stop().then((_) {
+        audioPlayer.play(AssetSource('sounds/click.mp3'));
       });
     }
-    return null;
   }
 
-  AppError? logTime() {
+  void logTime() {
     if (startTime == null || raceStopped) {
-      return const AppError(
-          userMessage: 'Start time cannot be null or race stopped.');
+      if (_context != null) {
+        DialogUtils.showErrorDialog(_context!,
+            message: 'Start time cannot be null or race stopped.');
+      }
+      return;
     }
 
-    final time = TimeFormatter.formatDuration(
-        getCurrentDuration(startTime, raceDuration));
+    final time =
+        TimeFormatter.formatDuration(getCurrentDuration(startTime, endTime));
     addRunnerTimeRecord(TimingDatum(time: time));
     scrollToBottom(scrollController);
     notifyListeners();
-    return null;
   }
 
-  AppError? confirmTimes() {
+  void confirmTimes() {
     if (startTime == null || raceStopped) {
-      return const AppError(
-          userMessage: 'Race must be started to confirm a time.');
+      if (_context != null) {
+        DialogUtils.showErrorDialog(_context!,
+            message: 'Race must be started to confirm a time.');
+      }
+      return;
     }
-    final time = TimeFormatter.formatDuration(
-        getCurrentDuration(startTime, raceDuration));
+    final time =
+        TimeFormatter.formatDuration(getCurrentDuration(startTime, endTime));
 
     addConfirmRecord(TimingDatum(
         time: time,
         conflict: Conflict(type: ConflictType.confirmRunner, offBy: 1)));
     scrollToBottom(scrollController);
     notifyListeners();
-    return null;
   }
 
-  Future<AppError?> addMissingTime() async {
+  Future<void> addMissingTime() async {
     if (startTime == null) {
-      return const AppError(
-          userMessage: 'Race must be started to mark a missing time.');
+      if (_context != null) {
+        DialogUtils.showErrorDialog(_context!,
+            message: 'Race must be started to mark a missing time.');
+      }
+      return;
     }
 
-    final time = TimeFormatter.formatDuration(
-        getCurrentDuration(startTime, raceDuration));
+    final time =
+        TimeFormatter.formatDuration(getCurrentDuration(startTime, endTime));
 
     addMissingTimeRecord(TimingDatum(
         time: time,
         conflict: Conflict(type: ConflictType.missingTime, offBy: 1)));
     scrollToBottom(scrollController);
     notifyListeners();
-    return null;
   }
 
-  Future<RemoveExtraTimeResult> removeExtraTime() async {
+  Future<void> removeExtraTime() async {
     if (startTime == null || raceStopped) {
-      return const RemoveExtraTimeError(
-          AppError(userMessage: 'Race must be started to mark an extra time.'));
+      if (_context != null) {
+        DialogUtils.showErrorDialog(_context!,
+            message: 'Race must be started to mark an extra time.');
+      }
+      return;
     }
-    final currentDuration = getCurrentDuration(startTime, raceDuration);
+    final currentDuration = getCurrentDuration(startTime, endTime);
 
     final extraTimeRecord = TimingDatum(
         time: TimeFormatter.formatDuration(currentDuration),
         conflict: Conflict(type: ConflictType.extraTime, offBy: 1));
 
-    final result = _checkRemoveExtraTimeConflict(extraTimeRecord);
-    if (result != null) return result;
-
+    if (!await _validateExtraTimeConflict(extraTimeRecord)) {
+      return;
+    }
     addExtraTimeRecord(extraTimeRecord);
+
     scrollToBottom(scrollController);
     notifyListeners();
-    return const RemoveExtraTimeOk();
   }
 
-  RemoveExtraTimeResult? _checkRemoveExtraTimeConflict(TimingDatum record) {
+  Future<bool> _validateExtraTimeConflict(TimingDatum record) async {
     if (record.conflict?.type == ConflictType.confirmRunner) {
-      return const RemoveExtraTimeError(
-          AppError(userMessage: 'You cannot remove a confirmed time.'));
+      DialogUtils.showErrorDialog(_context!,
+          message: 'You cannot remove a confirmed time.');
+      return false;
     }
     if (record.conflict?.type == ConflictType.missingTime) {
-      return null;
+      return true;
     }
 
     // Calculate the total offBy that would result after adding this record
@@ -330,54 +229,79 @@ class TimingController extends TimingData {
 
     final int numRunnerRecords = currentChunk.timingData.length;
 
+    // If total off by is less than the number of records, then the conflict is valid
     if (totalOffBy < numRunnerRecords) {
-      return null;
+      return true;
     } else if (totalOffBy == numRunnerRecords) {
-      return RemoveExtraTimeConfirmRequired(totalOffBy);
+      // let the user decide if they want to remove all the unconfirmed times
+      if (await _handleTimesDeletion(totalOffBy)) {
+        deleteCurrentChunk();
+        return false; // Return false to prevent adding the record
+      } else {
+        return false;
+      }
     } else {
-      return const RemoveExtraTimeError(
-          AppError(userMessage: "You can't remove any more unconfirmed times"));
+      if (_context != null) {
+        DialogUtils.showErrorDialog(
+          _context!,
+          message: "You can't remove any more unconfirmed times",
+        );
+      }
+      return false;
     }
   }
 
-  /// Called after the widget confirms deletion of the current chunk.
-  void executeRemoveExtraTimeDeletion() {
-    deleteCurrentChunk();
-  }
+  Future<bool> _handleTimesDeletion(int offBy) async {
+    if (_context == null) return false;
 
-  String get undoDialogTitle {
-    final isConflict = currentChunk.conflictRecord?.conflict?.type !=
-        ConflictType.confirmRunner;
-    return isConflict ? 'Undo Conflict' : 'Undo Confirmation';
-  }
-
-  String get undoDialogContent {
-    final isConflict = currentChunk.conflictRecord?.conflict?.type !=
-        ConflictType.confirmRunner;
-    return isConflict
-        ? 'Are you sure you want to undo the last conflict?'
-        : 'Are you sure you want to undo the last confirmation?';
-  }
-
-  /// Executes the undo. Widget must show a confirmation dialog before calling this.
-  void doUndoLastConflict() {
-    currentChunk.conflictRecord = null;
-
-    scrollToBottom(scrollController);
-    if (currentChunk.isEmpty) {
-      deleteCurrentChunk();
-    } else {
-      invalidateRecordsCache();
-      notifyListeners();
+    final confirmed = await DialogUtils.showConfirmationDialog(_context!,
+        content:
+            'This will delete the last $offBy finish times, are you sure you want to continue?',
+        title: 'Confirm Deletion');
+    if (confirmed) {
+      return true;
     }
+    return false;
   }
 
-  /// Clears all race times. Widget must show a confirmation dialog before calling this.
-  Future<void> doClearRaceTimes() async {
-    clearRecords();
-    if (currentRace != null) {
-      _storage.deleteChunks(currentRace!.raceId);
-    }
+  // void undoLastConflict() {
+  //   if (!currentChunk.hasConflict) {
+  //     Logger.d('No conflict found');
+  //     return;
+  //   }
+  //   currentChunk.conflictRecord == null;
+  //   if (currentChunk.isEmpty) {
+  //     deleteCurrentChunk();
+  //   }
+  //   scrollToBottom(scrollController);
+  //   notifyListeners();
+  // }
+
+  void clearRaceTimes() {
+    if (_context == null) return;
+
+    showDialog<bool>(
+      context: _context!,
+      builder: (context) => AlertDialog(
+        title: const Text('Clear Race Times'),
+        content: const Text('Are you sure you want to clear all race times?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    ).then((confirmed) {
+      if (confirmed ?? false) {
+        clearRecords();
+        notifyListeners();
+      }
+    });
   }
 
   Duration calculateElapsedTime(DateTime? startTime, Duration? endTime) {
@@ -387,132 +311,120 @@ class TimingController extends TimingData {
     return DateTime.now().difference(startTime);
   }
 
-  bool get isLastRecordUndoable {
-    // Show undo button for confirmations or conflicts
-    final isUndoable = currentChunk.conflictRecord != null ||
-        currentChunk.timingData.any(
-            (record) => record.conflict?.type == ConflictType.confirmRunner);
-    return isUndoable;
-  }
+  // bool hasUndoableConflict() {
+  //   return currentChunk.hasConflict;
+  // }
 
-  /// Validates whether a record can be deleted. Returns an [AppError] if deletion
-  /// is not allowed, or null if the widget may proceed to show a confirmation dialog.
-  AppError? validateDeleteRecord(UIRecord record) {
+  Future<bool> handleRecordDeletion(UIRecord record) async {
+    if (_context == null) return false;
+
     final bool isUnconfirmed = record.textColor == Colors.black;
 
+    // Unconfirmed runner time: delete by index
     if (isUnconfirmed) {
       final int index =
           currentChunk.timingData.indexOf(TimingDatum(time: record.time));
       if (index == -1) {
-        return const AppError(userMessage: 'Record not found.');
+        return false;
       }
-      return null;
-    }
-
-    final uiRecords = this.uiRecords;
-    final int recordIndex = uiRecords.indexOf(record);
-    final bool isLast = recordIndex == uiRecords.length - 1;
-    if (!isLast) {
-      return const AppError(
-          userMessage: 'Cannot delete a record when there are later records.');
-    }
-
-    if (record.type == RecordType.runnerTime) {
-      return const AppError(userMessage: 'Cannot delete this record.');
-    }
-
-    return null;
-  }
-
-  /// Executes the deletion of a record. Call [validateDeleteRecord] first and
-  /// show a confirmation dialog before calling this.
-  Future<bool> executeDeleteRecord(UIRecord record) async {
-    final bool isUnconfirmed = record.textColor == Colors.black;
-
-    if (isUnconfirmed) {
-      final int index =
-          currentChunk.timingData.indexOf(TimingDatum(time: record.time));
-      if (index == -1) return false;
+      final confirmed = await DialogUtils.showConfirmationDialog(
+        _context!,
+        title: 'Confirm Deletion',
+        content: 'Are you sure you want to delete the time ${record.time}?',
+      );
+      if (!confirmed) return false;
 
       currentChunk.timingData.removeAt(index);
-      _storage.updateChunkTimingData(
-          currentRace!.raceId, currentChunk.id, currentChunk.timingData);
       if (currentChunk.timingData.isEmpty && !currentChunk.hasConflict) {
         deleteCurrentChunk();
-        _storage.deleteChunk(currentRace!.raceId, currentChunk.id);
         return true;
       }
-      invalidateRecordsCache();
       notifyListeners();
       return true;
     }
 
+    // Only allow deleting non-unconfirmed records if this is the last record
+    final uiRecords = this.uiRecords;
+    final int recordIndex = uiRecords.indexOf(record);
+    final bool isLast = recordIndex == uiRecords.length - 1;
+    if (!isLast) {
+      DialogUtils.showErrorDialog(
+        _context!,
+        message: 'Cannot delete a record when there are later records.',
+      );
+      return false;
+    }
+
+    // Handle conflicts/confirmed types
     switch (record.type) {
       case RecordType.confirmRunner:
-        currentChunk.conflictRecord = null;
-        if (currentChunk.timingData.isEmpty) {
-          deleteCurrentChunk();
-        } else {
-          invalidateRecordsCache();
+        {
+          final confirmed = await DialogUtils.showConfirmationDialog(
+            _context!,
+            title: 'Confirm Deletion',
+            content:
+                'Are you sure you want to delete the confirmation ${record.time}?',
+          );
+          if (!confirmed) return false;
+          currentChunk.conflictRecord = null;
+          if (currentChunk.timingData.isEmpty) {
+            deleteCurrentChunk();
+            return true;
+          }
           notifyListeners();
+          return true;
         }
-        return true;
       case RecordType.missingTime:
-        reduceCurrentConflictByOne();
-        if (currentChunk.conflictRecord == null &&
-            currentChunk.timingData.isEmpty) {
-          deleteCurrentChunk();
+        {
+          final confirmed = await DialogUtils.showConfirmationDialog(
+            _context!,
+            title: 'Confirm Deletion',
+            content:
+                'Are you sure you want to delete the missing time ${record.time}?',
+          );
+          if (!confirmed) return false;
+          reduceCurrentConflictByOne();
+          if (currentChunk.conflictRecord == null &&
+              currentChunk.timingData.isEmpty) {
+            deleteCurrentChunk();
+            return true;
+          }
+          return true;
         }
-        return true;
       case RecordType.extraTime:
-        reduceCurrentConflictByOne();
-        if (currentChunk.conflictRecord == null &&
-            currentChunk.timingData.isEmpty) {
-          deleteCurrentChunk();
+        {
+          final confirmed = await DialogUtils.showConfirmationDialog(
+            _context!,
+            title: 'Confirm Deletion',
+            content:
+                'Are you sure you want to delete the extra time ${record.time}?',
+          );
+          if (!confirmed) return false;
+
+          // Use existing method to reduce conflict by one
+          reduceCurrentConflictByOne();
+
+          if (currentChunk.conflictRecord == null &&
+              currentChunk.timingData.isEmpty) {
+            deleteCurrentChunk();
+            return true;
+          }
+          return true;
         }
-        return true;
       case RecordType.runnerTime:
       default:
+        DialogUtils.showErrorDialog(
+          _context!,
+          message: 'Cannot delete this record.',
+        );
         return false;
-    }
-  }
-
-  /// Deletes the current race and all its associated data.
-  /// Returns an [AppError] if deletion fails, or null on success.
-  Future<AppError?> deleteCurrentRace() async {
-    if (currentRace == null) return null;
-
-    try {
-      // Clear all timing data first
-      clearRecords();
-
-      // Delete all chunks associated with this race
-      await _storage.deleteChunks(currentRace!.raceId);
-
-      // Delete the race from the database
-      await _storage.deleteRace(currentRace!.raceId, currentRace!.type);
-
-      // Reset race state
-      raceStopped = false;
-
-      // Clear the current race
-      currentRace = null;
-
-      _loadLastRace();
-
-      notifyListeners();
-      return null;
-    } catch (e) {
-      Logger.e('Error deleting race: $e');
-      return AppError(
-          userMessage: 'Failed to delete race.', originalException: e);
     }
   }
 
   @override
   void dispose() {
     scrollController.dispose();
-    _audioPlayer?.dispose();
+    audioPlayer.dispose();
     super.dispose();
   }
 }

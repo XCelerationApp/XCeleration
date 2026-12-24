@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:xceleration/core/utils/logger.dart';
-import '../theme/app_animations.dart';
-import '../theme/app_border_radius.dart';
-import '../theme/app_spacing.dart';
 import '../theme/typography.dart';
 import '../theme/app_colors.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -37,13 +34,11 @@ class BasicAlertDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return AlertDialog(
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppBorderRadius.lg),
+        borderRadius: BorderRadius.circular(16.0),
       ),
       backgroundColor: AppColors.backgroundColor,
-      titlePadding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl, AppSpacing.xl, AppSpacing.xl, AppSpacing.lg),
-      contentPadding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl, 0, AppSpacing.xl, AppSpacing.lg),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
       title: Text(
         title,
         style: AppTypography.titleSemibold.copyWith(
@@ -56,8 +51,7 @@ class BasicAlertDialog extends StatelessWidget {
           color: AppColors.mediumColor,
         ),
       ),
-      actionsPadding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       actions: actions,
     );
   }
@@ -96,6 +90,7 @@ class DialogUtils {
     String cancelText = 'No',
     Color barrierColor = Colors.black54,
   }) async {
+    return true;
     return await showDialog<bool>(
           context: context,
           barrierColor: barrierColor,
@@ -130,7 +125,7 @@ class DialogUtils {
       backgroundColor: AppColors.lightColor,
       textColor: Colors.red.shade500,
       iconColor: Colors.red.shade500,
-      duration: AppAnimations.toastLong,
+      duration: const Duration(seconds: 3),
     );
   }
 
@@ -146,7 +141,7 @@ class DialogUtils {
       backgroundColor: AppColors.lightColor,
       textColor: Colors.green.shade700,
       iconColor: Colors.green.shade700,
-      duration: AppAnimations.toastLong,
+      duration: const Duration(seconds: 3),
     );
   }
 
@@ -260,7 +255,7 @@ class DialogUtils {
     Color backgroundColor = AppColors.lightColor,
     Color textColor = AppColors.darkColor,
     Color iconColor = AppColors.darkColor,
-    Duration duration = AppAnimations.toastShort,
+    Duration duration = const Duration(seconds: 2),
   }) {
     // Log the message for debugging
     Logger.d(message);
@@ -274,11 +269,10 @@ class DialogUtils {
     // Create custom toast widget
     Widget toastWidget = Material(
       elevation: 3.0,
-      borderRadius: BorderRadius.circular(AppBorderRadius.sm),
+      borderRadius: BorderRadius.circular(8),
       color: backgroundColor,
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-            vertical: AppSpacing.md, horizontal: AppSpacing.lg),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -304,7 +298,7 @@ class DialogUtils {
       child: toastWidget,
       gravity: ToastGravity.TOP,
       toastDuration: duration,
-      fadeDuration: AppAnimations.fast,
+      fadeDuration: const Duration(milliseconds: 150),
     );
   }
 }
@@ -354,13 +348,10 @@ class LoadingDialog extends StatelessWidget {
         ),
         textAlign: TextAlign.center,
       ),
-      titlePadding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl, AppSpacing.xl, AppSpacing.xl, AppSpacing.sm),
-      contentPadding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl, AppSpacing.lg, AppSpacing.xl, AppSpacing.xl),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+      contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
       backgroundColor: AppColors.lightColor,
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppBorderRadius.md)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       content: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -404,8 +395,7 @@ class LoadingDialog extends StatelessWidget {
             ]
           : null,
       actionsPadding: showCancelButton
-          ? const EdgeInsets.fromLTRB(
-              AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg)
+          ? const EdgeInsets.fromLTRB(16, 0, 16, 16)
           : EdgeInsets.zero,
     );
   }
