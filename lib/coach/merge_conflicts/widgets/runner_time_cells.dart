@@ -70,13 +70,19 @@ class ConfirmedRunnerTimeCell extends StatelessWidget {
 }
 
 class ExtraTimeCell extends StatelessWidget {
-  final String time;
-  final void Function() onRemoveExtraTime;
+  final String assignedTime;
+  final Set<int>? removedTimeIndices;
+  final void Function(int)? onRemoveTime;
+  final bool isRemovedTime;
+  final int? removableTimeIndex;
 
   const ExtraTimeCell({
     super.key,
-    required this.time,
-    required this.onRemoveExtraTime,
+    required this.assignedTime,
+    this.removedTimeIndices,
+    this.onRemoveTime,
+    this.isRemovedTime = false,
+    this.removableTimeIndex,
   });
 
   @override
@@ -85,13 +91,14 @@ class ExtraTimeCell extends StatelessWidget {
       children: [
         const SizedBox(width: 2),
         Expanded(
-          child: TimeDisplay(time: time),
+          child: TimeDisplay(time: isRemovedTime ? '' : assignedTime),
         ),
-        CellActionIcon(
-          icon: Icons.close,
-          tooltip: 'Remove extra time',
-          onPressed: () => onRemoveExtraTime(),
-        ),
+        if (!isRemovedTime && onRemoveTime != null)
+          CellActionIcon(
+            icon: Icons.close,
+            tooltip: 'Remove extra time',
+            onPressed: () => onRemoveTime!(removableTimeIndex!),
+          ),
       ],
     );
   }
@@ -99,96 +106,57 @@ class ExtraTimeCell extends StatelessWidget {
 
 class MissingTimeCell extends StatelessWidget {
   final TextEditingController controller;
-  final String time;
-  final ValueChanged<String> onSubmitted;
-  final ValueChanged<String> onChanged;
-  final VoidCallback? onAddTime;
-  final String? validationError;
-  final bool autofocus;
+  final bool isManualEntry;
+  final String assignedTime;
+  final VoidCallback? onManualEntry;
+  final ValueChanged<String>? onSubmitted;
 
   const MissingTimeCell({
     super.key,
     required this.controller,
-    required this.time,
-    required this.onSubmitted,
-    required this.onChanged,
-    this.onAddTime,
-    this.validationError,
-    this.autofocus = false,
+    required this.isManualEntry,
+    required this.assignedTime,
+    this.onManualEntry,
+    this.onSubmitted,
   });
 
   @override
   Widget build(BuildContext context) {
-    final hasError = validationError != null && validationError!.isNotEmpty;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (time == 'TBD') ...[
-          // TBD entries are always editable textboxes
-          TextField(
-            controller: controller,
-            autofocus: autofocus,
-            decoration: InputDecoration(
-              hintText: 'Enter missing time',
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: const OutlineInputBorder(),
-              errorBorder: const OutlineInputBorder(
-                borderSide: BorderSide(color: Colors.red, width: 1),
+    if (isManualEntry) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'Enter missing time',
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: OutlineInputBorder(),
               ),
-              focusedErrorBorder: const OutlineInputBorder(
-                borderSide: BorderSide(color: Colors.red, width: 2),
+              style: AppTypography.smallBodySemibold.copyWith(
+                color: AppColors.darkColor,
               ),
-              errorText: hasError ? '' : null, // Reserve space for error
-            ),
-            style: AppTypography.smallBodySemibold.copyWith(
-              color: hasError ? Colors.red : AppColors.darkColor,
-            ),
-            onChanged: onChanged,
-            onSubmitted: onSubmitted,
-            onTap: () {
-              // Clear TBD when tapped
-              if (controller.text == 'TBD') {
-                controller.clear();
-              }
-            },
-          ),
-        ] else ...[
-          Row(
-            children: [
-              Expanded(
-                child: TimeDisplay(
-                  time: time,
-                  color: hasError ? Colors.red : AppColors.darkColor,
-                ),
-              ),
-              if (onAddTime != null)
-                Expanded(
-                  child: Center(
-                    child: CellActionIcon(
-                      icon: Icons.add_circle_outline,
-                      tooltip: 'Insert new time slot',
-                      onPressed: onAddTime,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-        if (hasError) ...[
-          Padding(
-            padding: const EdgeInsets.only(top: 4, left: 12),
-            child: Text(
-              validationError!,
-              style: AppTypography.smallBodyRegular.copyWith(
-                color: Colors.red,
-                fontSize: 11,
-              ),
+              onSubmitted: onSubmitted,
             ),
           ),
         ],
-      ],
-    );
+      );
+    } else {
+      return Row(
+        children: [
+          Expanded(
+            child: TimeDisplay(time: assignedTime),
+          ),
+          CellActionIcon(
+            icon: Icons.add_circle_outline,
+            tooltip: 'Enter manual time',
+            onPressed: onManualEntry,
+          ),
+        ],
+      );
+    }
   }
 }

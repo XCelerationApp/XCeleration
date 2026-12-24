@@ -1,15 +1,15 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:audioplayers/audioplayers.dart';
-import 'package:xceleration/assistant/race_timer/model/ui_record.dart';
 import '../../../core/utils/enums.dart';
 import '../model/timing_data.dart';
+import '../../../shared/models/time_record.dart';
 import '../../../core/utils/logger.dart';
 import '../../../core/utils/time_formatter.dart';
+import '../../../core/utils/runner_time_functions.dart' as runner_functions;
 import '../../../core/components/dialog_utils.dart';
 import '../model/timing_utils.dart';
-import 'package:xceleration/shared/models/timing_records/conflict.dart';
-import 'package:xceleration/shared/models/timing_records/timing_datum.dart';
 
 class TimingController extends TimingData {
   final ScrollController scrollController = ScrollController();
@@ -37,10 +37,10 @@ class TimingController extends TimingData {
       isAudioPlayerReady = true;
       notifyListeners();
     } catch (e) {
-      Logger.e('Error initializing audio player: $e');
+      Logger.d('Error initializing audio player: $e');
       // Don't retry if the asset is missing
       if (e.toString().contains('The asset does not exist')) {
-        Logger.e('Audio asset missing - continuing without sound');
+        Logger.d('Audio asset missing - continuing without sound');
         return;
       }
       // Only retry for other types of errors
@@ -52,12 +52,12 @@ class TimingController extends TimingData {
   }
 
   void startRace() {
-    final hasStoppedRace = endTime != null && hasTimingData;
+    final hasStoppedRace = endTime != null && records.isNotEmpty;
 
     if (hasStoppedRace) {
       // Continue the race instead of starting a new one
       _continueRace();
-    } else if (hasTimingData) {
+    } else if (records.isNotEmpty) {
       // Ask for confirmation before starting a new race
       _showStartRaceDialog();
     } else {
@@ -75,7 +75,7 @@ class TimingController extends TimingData {
   Future<void> _showStartRaceDialog() async {
     if (_context == null) return;
 
-    if (hasTimingData) {
+    if (records.isNotEmpty) {
       final confirmed = await DialogUtils.showConfirmationDialog(
         _context!,
         title: 'Start a New Race',
@@ -143,14 +143,19 @@ class TimingController extends TimingData {
       return;
     }
 
-    final time =
-        TimeFormatter.formatDuration(getCurrentDuration(startTime, endTime));
-    addRunnerTimeRecord(TimingDatum(time: time));
+    final difference = DateTime.now().difference(startTime!);
+    addRecord(
+      TimeFormatter.formatDuration(difference),
+      place: runner_functions.getNumberOfTimes(records) + 1,
+    );
     scrollToBottom(scrollController);
     notifyListeners();
   }
 
   void confirmTimes() {
+    final numTimes = runner_functions.getNumberOfTimes(records);
+    final currentDuration = getCurrentDuration(startTime, endTime);
+
     if (startTime == null || raceStopped) {
       if (_context != null) {
         DialogUtils.showErrorDialog(_context!,
@@ -158,17 +163,116 @@ class TimingController extends TimingData {
       }
       return;
     }
-    final time =
-        TimeFormatter.formatDuration(getCurrentDuration(startTime, endTime));
 
-    addConfirmRecord(TimingDatum(
-        time: time,
-        conflict: Conflict(type: ConflictType.confirmRunner, offBy: 1)));
+    if (records.last.type == RecordType.confirmRunner) {
+      undoLastConflict();
+    }
+
+    // Use the imported utility function by using a namespace prefix
+    records = runner_functions.confirmTimes(
+        records, numTimes, TimeFormatter.formatDuration(currentDuration));
     scrollToBottom(scrollController);
     notifyListeners();
   }
 
-  Future<void> addMissingTime() async {
+  Future<void> removeExtraTime({int offBy = 1}) async {
+    int numTimes = runner_functions.getNumberOfTimes(records);
+
+    if (!await _validateOffBy(numTimes, offBy)) return;
+    final currentDuration = getCurrentDuration(startTime, endTime);
+
+    if (startTime == null || raceStopped) {
+      if (_context != null) {
+        DialogUtils.showErrorDialog(_context!,
+            message: 'Race must be started to mark an extra time.');
+      }
+      return;
+    }
+
+    // Check if previous record is also an extraTime conflict
+    if (records.isNotEmpty && records.last.type == RecordType.extraTime) {
+      final lastConflict = records.last.conflict;
+      if (lastConflict != null &&
+          lastConflict.data != null &&
+          lastConflict.data!['offBy'] != null) {
+        offBy += lastConflict.data!['offBy'] as int;
+        undoLastConflict();
+        Logger.d('last record: ${records.last.toMap()}');
+        numTimes = runner_functions.getNumberOfTimes(records);
+        if (!await _validateOffBy(numTimes, offBy)) {
+          return;
+        }
+      }
+    }
+
+    records = runner_functions.removeExtraTime(offBy, records, numTimes,
+        TimeFormatter.formatDuration(currentDuration));
+    scrollToBottom(scrollController);
+    notifyListeners();
+  }
+
+  Future<bool> _validateOffBy(int numTimes, int offBy) async {
+    if (_context == null) return false;
+
+    final previousRecord = records.last;
+
+    if (previousRecord.type != RecordType.runnerTime &&
+        previousRecord.type != RecordType.extraTime) {
+      DialogUtils.showErrorDialog(_context!,
+          message:
+              'You must have an unconfirmed time before pressing this button.');
+      return false;
+    }
+
+    final lastConfirmedRecord = records.lastWhere(
+      (r) => r.type == RecordType.runnerTime && r.isConfirmed == true,
+      orElse: () => TimeRecord(
+        elapsedTime: '',
+        place: 0,
+      ),
+    );
+    final recordPlace = lastConfirmedRecord.place ?? 0;
+
+    Logger.d('Off by: $offBy');
+    Logger.d('Record place: $recordPlace');
+    Logger.d('Num times: $numTimes');
+    Logger.d('Num times - off by: ${numTimes - offBy}');
+    Logger.d('Last record in _validateOffBy: ${records.last.toMap()}');
+
+    if (numTimes - offBy == recordPlace) {
+      await _handleTimesDeletion(offBy);
+      return false;
+    } else if (numTimes - offBy < recordPlace) {
+      DialogUtils.showErrorDialog(_context!,
+          message: 'You cannot remove a time that is confirmed.');
+      return false;
+    }
+
+    return true;
+  }
+
+  Future<void> _handleTimesDeletion(int offBy) async {
+    if (_context == null) return;
+
+    final confirmed = await DialogUtils.showConfirmationDialog(_context!,
+        content:
+            'This will delete the last $offBy finish times, are you sure you want to continue?',
+        title: 'Confirm Deletion');
+    Logger.d('last recor in _handleTimesDeletion: ${records.last.toMap()}');
+    if (confirmed) {
+      for (int i = 0; i < offBy; i++) {
+        Logger.d('Removing record ${records.last.place}');
+        Logger.d('Removing record ${records.last.toMap()}');
+        records.removeLast();
+      }
+      notifyListeners();
+    }
+  }
+
+  Future<void> addMissingTime({int offBy = 1}) async {
+    final numTimes = runner_functions.getNumberOfTimes(records);
+    final currentDuration = getCurrentDuration(startTime, endTime);
+
     if (startTime == null) {
       if (_context != null) {
         DialogUtils.showErrorDialog(_context!,
@@ -177,105 +281,143 @@ class TimingController extends TimingData {
       return;
     }
 
-    final time =
-        TimeFormatter.formatDuration(getCurrentDuration(startTime, endTime));
+    // Check if previous record is also a missingTime conflict
+    if (records.isNotEmpty && records.last.type == RecordType.missingTime) {
+      Logger.d('Previous record is also a missingTime conflict');
+      int prevOffBy = 0;
+      final lastConflict = records.last.conflict;
+      if (lastConflict != null &&
+          lastConflict.data != null &&
+          lastConflict.data!['offBy'] != null) {
+        prevOffBy = lastConflict.data!['offBy'] as int;
+      }
+      undoLastConflict();
+      offBy += prevOffBy;
+      Logger.d('Off by: $offBy');
+    }
 
-    addMissingTimeRecord(TimingDatum(
-        time: time,
-        conflict: Conflict(type: ConflictType.missingTime, offBy: 1)));
+    records = runner_functions.addMissingTime(offBy, records, numTimes,
+        TimeFormatter.formatDuration(currentDuration));
     scrollToBottom(scrollController);
     notifyListeners();
   }
 
-  Future<void> removeExtraTime() async {
-    if (startTime == null || raceStopped) {
-      if (_context != null) {
-        DialogUtils.showErrorDialog(_context!,
-            message: 'Race must be started to mark an extra time.');
+  void undoLastConflict() {
+    try {
+      if (records.last.type == RecordType.confirmRunner) {
+        _undoConfirmTime();
+        return;
       }
-      return;
+      final lastConflict = records.lastWhere(
+        (r) => r.hasConflict() && !r.isResolved(),
+        orElse: () => throw Exception('No undoable conflict found'),
+      );
+
+      if (lastConflict.conflict?.type == RecordType.extraTime) {
+        records = _undoExtraTimeConflict(lastConflict, records);
+      } else if (lastConflict.conflict?.type == RecordType.missingTime) {
+        records = _undoMissingTimeConflict(lastConflict, records);
+      }
+      scrollToBottom(scrollController);
+      notifyListeners();
+    } catch (e) {
+      Logger.d('Error undoing conflict: $e');
     }
-    final currentDuration = getCurrentDuration(startTime, endTime);
+  }
 
-    final extraTimeRecord = TimingDatum(
-        time: TimeFormatter.formatDuration(currentDuration),
-        conflict: Conflict(type: ConflictType.extraTime, offBy: 1));
-
-    if (!await _validateExtraTimeConflict(extraTimeRecord)) {
-      return;
+  void _undoConfirmTime() {
+    if (records.last.type != RecordType.confirmRunner) {
+      throw Exception('Last record is not a confirm runner');
     }
-    addExtraTimeRecord(extraTimeRecord);
-
+    records.removeLast();
+    records = runner_functions.updateTextColor(null, records,
+        confirmed: false, endIndex: records.length, clearConflictColor: true);
     scrollToBottom(scrollController);
     notifyListeners();
   }
 
-  Future<bool> _validateExtraTimeConflict(TimingDatum record) async {
-    if (record.conflict?.type == ConflictType.confirmRunner) {
-      DialogUtils.showErrorDialog(_context!,
-          message: 'You cannot remove a confirmed time.');
-      return false;
+  List<TimeRecord> _undoExtraTimeConflict(
+      TimeRecord lastConflict, List<TimeRecord> records) {
+    if (lastConflict.isResolved()) {
+      return records;
     }
-    if (record.conflict?.type == ConflictType.missingTime) {
-      return true;
-    }
+    final lastConflictIndex = records.indexOf(lastConflict);
+    final recordsBeforeConflict = records
+        .sublist(0, lastConflictIndex)
+        .where((r) => r.type == RecordType.runnerTime)
+        .toList();
+    final offBy = lastConflict.conflict?.data?['offBy'] ?? 0;
 
-    // Calculate the total offBy that would result after adding this record
-    int totalOffBy = record.hasConflict ? record.conflict!.offBy : 0;
-    if (currentChunk.hasConflict &&
-        currentChunk.conflictRecord!.conflict!.type == ConflictType.extraTime) {
-      totalOffBy += currentChunk.conflictRecord!.conflict!.offBy;
-    }
+    final lastConfirmIndexBeforeConflict = records
+        .sublist(0, lastConflictIndex)
+        .lastIndexWhere((r) => r.type == RecordType.confirmRunner);
 
-    final int numRunnerRecords = currentChunk.timingData.length;
+    final newRecords = runner_functions.updateTextColor(null,
+        records.sublist(lastConfirmIndexBeforeConflict + 1, lastConflictIndex),
+        confirmed: false, clearConflictColor: true);
 
-    // If total off by is less than the number of records, then the conflict is valid
-    if (totalOffBy < numRunnerRecords) {
-      return true;
-    } else if (totalOffBy == numRunnerRecords) {
-      // let the user decide if they want to remove all the unconfirmed times
-      if (await _handleTimesDeletion(totalOffBy)) {
-        deleteCurrentChunk();
-        return false; // Return false to prevent adding the record
-      } else {
-        return false;
+    // Replace the records in the specified range
+    // First remove the existing elements in that range
+    records.removeRange(lastConfirmIndexBeforeConflict + 1, lastConflictIndex);
+    // Then insert the new elements at the correct position
+    records.insertAll(lastConfirmIndexBeforeConflict + 1, newRecords);
+
+    // Safely update previous place for affected records
+    for (int i = 0; i < offBy; i++) {
+      if (i < recordsBeforeConflict.length) {
+        final recordIndex = lastConflictIndex - 1 - i;
+        if (recordIndex >= 0 && recordIndex < records.length) {
+          final record = records[recordIndex];
+          record.place = record.previousPlace;
+        }
       }
-    } else {
-      if (_context != null) {
-        DialogUtils.showErrorDialog(
-          _context!,
-          message: "You can't remove any more unconfirmed times",
-        );
-      }
-      return false;
     }
+
+    Logger.d('Removing record: ${records.removeAt(lastConflictIndex).toMap()}');
+
+    notifyListeners();
+
+    return records;
   }
 
-  Future<bool> _handleTimesDeletion(int offBy) async {
-    if (_context == null) return false;
-
-    final confirmed = await DialogUtils.showConfirmationDialog(_context!,
-        content:
-            'This will delete the last $offBy finish times, are you sure you want to continue?',
-        title: 'Confirm Deletion');
-    if (confirmed) {
-      return true;
+  List<TimeRecord> _undoMissingTimeConflict(
+      TimeRecord lastConflict, List<TimeRecord> records) {
+    if (lastConflict.isResolved()) {
+      return records;
     }
-    return false;
-  }
+    final lastConflictIndex = records.indexOf(lastConflict);
+    final recordsBeforeConflict = records
+        .sublist(0, lastConflictIndex)
+        .where((r) => r.type == RecordType.runnerTime)
+        .toList();
+    final offBy = lastConflict.conflict?.data?['offBy'] ?? 0;
 
-  // void undoLastConflict() {
-  //   if (!currentChunk.hasConflict) {
-  //     Logger.d('No conflict found');
-  //     return;
-  //   }
-  //   currentChunk.conflictRecord == null;
-  //   if (currentChunk.isEmpty) {
-  //     deleteCurrentChunk();
-  //   }
-  //   scrollToBottom(scrollController);
-  //   notifyListeners();
-  // }
+    records = runner_functions.updateTextColor(null, records,
+        confirmed: false,
+        endIndex: lastConflictIndex,
+        clearConflictColor: true);
+
+    // Store the IDs of records to remove
+    final recordIndicesToRemove = <int>[];
+
+    for (int i = 0; i < offBy; i++) {
+      if (i < recordsBeforeConflict.length) {
+        recordIndicesToRemove.add(lastConflictIndex - i - 1);
+      }
+    }
+
+    recordIndicesToRemove.add(lastConflictIndex);
+
+    // Remove records by Index
+    for (int index in recordIndicesToRemove.sorted((a, b) => b.compareTo(a))) {
+      Logger.d('Removing record at index: $index');
+      if (index >= 0 && index < records.length) {
+        records.removeAt(index);
+      }
+    }
+
+    return records;
+  }
 
   void clearRaceTimes() {
     if (_context == null) return;
@@ -311,114 +453,117 @@ class TimingController extends TimingData {
     return DateTime.now().difference(startTime);
   }
 
-  // bool hasUndoableConflict() {
-  //   return currentChunk.hasConflict;
-  // }
+  bool hasUndoableConflict() {
+    return records.isNotEmpty &&
+        ((records.last.hasConflict() && !records.last.isResolved()) ||
+            records.last.type == RecordType.confirmRunner);
+  }
 
-  Future<bool> handleRecordDeletion(UIRecord record) async {
+  Future<bool> confirmRecordDismiss(TimeRecord record) async {
     if (_context == null) return false;
 
-    final bool isUnconfirmed = record.textColor == Colors.black;
-
-    // Unconfirmed runner time: delete by index
-    if (isUnconfirmed) {
-      final int index =
-          currentChunk.timingData.indexOf(TimingDatum(time: record.time));
-      if (index == -1) {
-        return false;
-      }
-      final confirmed = await DialogUtils.showConfirmationDialog(
-        _context!,
-        title: 'Confirm Deletion',
-        content: 'Are you sure you want to delete the time ${record.time}?',
-      );
-      if (!confirmed) return false;
-
-      currentChunk.timingData.removeAt(index);
-      if (currentChunk.timingData.isEmpty && !currentChunk.hasConflict) {
-        deleteCurrentChunk();
-        return true;
-      }
-      notifyListeners();
-      return true;
-    }
-
-    // Only allow deleting non-unconfirmed records if this is the last record
-    final uiRecords = this.uiRecords;
-    final int recordIndex = uiRecords.indexOf(record);
-    final bool isLast = recordIndex == uiRecords.length - 1;
-    if (!isLast) {
-      DialogUtils.showErrorDialog(
-        _context!,
-        message: 'Cannot delete a record when there are later records.',
-      );
-      return false;
-    }
-
-    // Handle conflicts/confirmed types
-    switch (record.type) {
-      case RecordType.confirmRunner:
-        {
-          final confirmed = await DialogUtils.showConfirmationDialog(
-            _context!,
-            title: 'Confirm Deletion',
-            content:
-                'Are you sure you want to delete the confirmation ${record.time}?',
-          );
-          if (!confirmed) return false;
-          currentChunk.conflictRecord = null;
-          if (currentChunk.timingData.isEmpty) {
-            deleteCurrentChunk();
-            return true;
-          }
-          notifyListeners();
-          return true;
-        }
-      case RecordType.missingTime:
-        {
-          final confirmed = await DialogUtils.showConfirmationDialog(
-            _context!,
-            title: 'Confirm Deletion',
-            content:
-                'Are you sure you want to delete the missing time ${record.time}?',
-          );
-          if (!confirmed) return false;
-          reduceCurrentConflictByOne();
-          if (currentChunk.conflictRecord == null &&
-              currentChunk.timingData.isEmpty) {
-            deleteCurrentChunk();
-            return true;
-          }
-          return true;
-        }
-      case RecordType.extraTime:
-        {
-          final confirmed = await DialogUtils.showConfirmationDialog(
-            _context!,
-            title: 'Confirm Deletion',
-            content:
-                'Are you sure you want to delete the extra time ${record.time}?',
-          );
-          if (!confirmed) return false;
-
-          // Use existing method to reduce conflict by one
-          reduceCurrentConflictByOne();
-
-          if (currentChunk.conflictRecord == null &&
-              currentChunk.timingData.isEmpty) {
-            deleteCurrentChunk();
-            return true;
-          }
-          return true;
-        }
-      case RecordType.runnerTime:
-      default:
+    if (record.type == RecordType.runnerTime) {
+      if (record.conflict != null) {
         DialogUtils.showErrorDialog(
           _context!,
-          message: 'Cannot delete this record.',
+          message: 'Cannot delete a time that is part of a conflict.',
         );
         return false;
+      }
+
+      if (record.isConfirmed == true) {
+        DialogUtils.showErrorDialog(
+          _context!,
+          message: 'Cannot delete a confirmed time.',
+        );
+        return false;
+      }
+
+      return await DialogUtils.showConfirmationDialog(
+        _context!,
+        title: 'Confirm Deletion',
+        content: 'Are you sure you want to delete this time?',
+      );
+    } else if (record.type == RecordType.confirmRunner) {
+      if (records.last != record) {
+        DialogUtils.showErrorDialog(
+          _context!,
+          message: 'Cannot delete a confirmation that is not the last one.',
+        );
+        return false;
+      }
+
+      return await DialogUtils.showConfirmationDialog(
+        _context!,
+        title: 'Confirm Deletion',
+        content: 'Are you sure you want to delete this confirmation?',
+      );
+    } else if (record.type == RecordType.missingTime ||
+        record.type == RecordType.extraTime) {
+      if (records.last != record) {
+        DialogUtils.showErrorDialog(
+          _context!,
+          message: 'Cannot undo a conflict that is not the last one.',
+        );
+        return false;
+      }
+
+      return await DialogUtils.showConfirmationDialog(
+        _context!,
+        title: 'Confirm Undo',
+        content: 'Are you sure you want to undo this conflict?',
+      );
     }
+
+    return false;
+  }
+
+  void onDismissRunnerTimeRecord(TimeRecord record, int index) {
+    // When removing a record, we need to handle records with no runnerId differently
+    if (record.runnerId != null) {
+      removeRecord(record.runnerId!);
+    } else {
+      // For records without a runnerId (like manual entries or unidentified runners)
+      // Remove directly from the records list by index
+      final records = List<TimeRecord>.from(this.records);
+      if (index >= 0 && index < records.length) {
+        records.removeAt(index);
+        this.records = records;
+      }
+    }
+
+    // Update places for subsequent records
+    for (var i = index; i < records.length; i++) {
+      if (records[i].type == RecordType.runnerTime) {
+        if (records[i].place != null) {
+          // Only try to update if runnerId is not null
+          if (records[i].runnerId != null) {
+            updateRecord(records[i].runnerId!, place: records[i].place! - 1);
+          }
+        } else if (records[i].previousPlace != null) {
+          // Only try to update if runnerId is not null
+          if (records[i].runnerId != null) {
+            updateRecord(records[i].runnerId!,
+                previousPlace: records[i].previousPlace! - 1);
+          }
+        }
+      }
+    }
+    scrollToBottom(scrollController);
+    notifyListeners();
+  }
+
+  void onDismissConfirmationRecord(TimeRecord record, int index) {
+    removeRecord(record.runnerId!);
+    records = runner_functions.updateTextColor(null, records, endIndex: index);
+    scrollToBottom(scrollController);
+    notifyListeners();
+  }
+
+  void onDismissConflictRecord(TimeRecord record) {
+    undoLastConflict();
+    scrollToBottom(scrollController);
+    notifyListeners();
   }
 
   @override

@@ -1,63 +1,31 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/shared/models/timing_records/timing_datum.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/typography.dart';
 import '../../../core/utils/enums.dart';
+import '../../../shared/models/time_record.dart';
 import 'package:xceleration/core/utils/color_utils.dart';
 
 class ConflictHeader extends StatelessWidget {
   const ConflictHeader({
     super.key,
     required this.type,
+    required this.conflictRecord,
     required this.startTime,
     required this.endTime,
-    this.offBy,
-    this.removedCount = 0,
-    this.enteredCount = 0,
   });
-  final ConflictType type;
+  final RecordType type;
+  final TimeRecord conflictRecord;
   final String startTime;
   final String endTime;
-  final int? offBy;
-  final int removedCount;
-  final int enteredCount;
 
   @override
   Widget build(BuildContext context) {
-    final String title = type == ConflictType.extraTime
-        ? 'Extra Time${(offBy != null && offBy! > 1) ? 's' : ''} Detected'
-        : 'Missing Time${(offBy != null && offBy! > 1) ? 's' : ''} Detected';
-    final String description = type == ConflictType.extraTime
+    final String title = type == RecordType.extraTime
+        ? 'Extra Time Detected'
+        : 'Missing Time Detected';
+    final String description = type == RecordType.extraTime
         ? 'There are more times than runners. Please select the extra time that should be removed from the results by clicking the X button next to it.'
         : 'There are more runners than times. Please enter a missing time to the correct runner by clicking the + button next to it.';
-
-    // Create status text based on conflict type
-    String? statusText;
-    Color? statusColor;
-
-    if (offBy != null) {
-      if (type == ConflictType.extraTime) {
-        final remaining = offBy! - removedCount;
-        if (remaining > 0) {
-          statusText =
-              'Remove $remaining more time${remaining > 1 ? 's' : ''} ($removedCount/$offBy removed)';
-          statusColor = Colors.orange;
-        } else {
-          statusText = 'Ready to resolve! ($removedCount/$offBy removed)';
-          statusColor = Colors.green;
-        }
-      } else if (type == ConflictType.missingTime) {
-        final remaining = offBy! - enteredCount;
-        if (remaining > 0) {
-          statusText =
-              'Enter $remaining more time${remaining > 1 ? 's' : ''} ($enteredCount/$offBy entered)';
-          statusColor = Colors.orange;
-        } else {
-          statusText = 'Ready to resolve! ($enteredCount/$offBy entered)';
-          statusColor = Colors.green;
-        }
-      }
-    }
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -73,30 +41,11 @@ class ConflictHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '$title at $endTime',
+            '$title at ${conflictRecord.elapsedTime}',
             style: AppTypography.bodySemibold.copyWith(
               color: AppColors.primaryColor,
             ),
           ),
-          if (statusText != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: ColorUtils.withOpacity(statusColor!, 0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: ColorUtils.withOpacity(statusColor, 0.3),
-                  width: 1,
-                ),
-              ),
-              child: Text(
-                statusText,
-                style: AppTypography.smallBodySemibold.copyWith(
-                  color: statusColor,
-                  fontSize: 11,
-                ),
-              ),
-            ),
           const SizedBox(height: 4),
           Text(
             description,
@@ -113,9 +62,9 @@ class ConflictHeader extends StatelessWidget {
 class ConfirmHeader extends StatelessWidget {
   const ConfirmHeader({
     super.key,
-    required this.confirmTime,
+    required this.confirmRecord,
   });
-  final String confirmTime;
+  final TimeRecord confirmRecord;
 
   @override
   Widget build(BuildContext context) {
@@ -150,7 +99,7 @@ class ConfirmHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Confirmed Results at $confirmTime',
+                  'Confirmed Results at ${confirmRecord.elapsedTime}',
                   style: AppTypography.bodySemibold.copyWith(
                     color: Colors.green,
                   ),
@@ -176,7 +125,7 @@ class ConfirmationRecord extends StatelessWidget {
       {super.key});
   final BuildContext context;
   final int index;
-  final TimingDatum timeRecord;
+  final TimeRecord timeRecord;
 
   @override
   Widget build(BuildContext context) {
@@ -233,7 +182,7 @@ class ConfirmationRecord extends StatelessWidget {
               ],
             ),
             child: Text(
-              timeRecord.time,
+              timeRecord.elapsedTime,
               style: AppTypography.bodySemibold.copyWith(
                 color: AppColors.darkColor,
               ),

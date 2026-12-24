@@ -5,22 +5,22 @@ import 'package:xceleration/core/components/textfield_utils.dart';
 import '../controller/resolve_bib_number_controller.dart';
 import '../widgets/search_results.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../race_screen/widgets/runner_record.dart';
 import '../../../core/components/runner_input_form.dart';
+import '../../../core/utils/database_helper.dart';
 import 'package:xceleration/core/utils/color_utils.dart';
-import 'package:xceleration/shared/models/database/race_runner.dart';
-import 'package:xceleration/shared/models/database/team.dart';
 
 class ResolveBibNumberScreen extends StatefulWidget {
-  final List<RaceRunner> raceRunners;
+  final List<RunnerRecord> records;
   final int raceId;
-  final RaceRunner raceRunner;
-  final Function(RaceRunner) onComplete;
+  final RunnerRecord record;
+  final Function(RunnerRecord) onComplete;
 
   const ResolveBibNumberScreen({
     super.key,
-    required this.raceRunners,
+    required this.records,
     required this.raceId,
-    required this.raceRunner,
+    required this.record,
     required this.onComplete,
   });
 
@@ -30,24 +30,19 @@ class ResolveBibNumberScreen extends StatefulWidget {
 
 class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
   late ResolveBibNumberController _controller;
-  List<Team> _teams = [];
-  bool _isLoadingTeams = true;
+  List<String> _schools = [];
 
   @override
   void initState() {
     super.initState();
     _controller = ResolveBibNumberController(
-      raceRunners: widget.raceRunners,
+      records: widget.records,
       raceId: widget.raceId,
       onComplete: widget.onComplete,
-      raceRunner: widget.raceRunner,
+      record: widget.record,
     );
     _controller.setContext(context);
-    _loadTeams();
-
-    // Detect conflict type and set up form accordingly
-    _setupFormForConflictType();
-
+    _loadSchools();
     // Ensure "Choose Existing Runner" is selected by default
     _controller.showCreateNew = false;
     // Initialize search with empty query to load all available runners
@@ -56,91 +51,54 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
     });
   }
 
-  void _setupFormForConflictType() {
-    // Check if this is an unknown bib conflict (bib set, other fields empty)
-    // or duplicate bib conflict (all fields populated)
-    final isUnknownConflict = widget.raceRunner.runner.name == null ||
-        widget.raceRunner.runner.name!.isEmpty ||
-        widget.raceRunner.runner.grade == null ||
-        widget.raceRunner.team.name == null ||
-        widget.raceRunner.team.name!.isEmpty;
-
-    if (isUnknownConflict) {
-      // For unknown conflicts, prefill the bib number
-      _controller.bibController.text = widget.raceRunner.runner.bibNumber ?? '';
-    } else {
-      // For duplicate conflicts, leave bib number empty so user can choose new one
-      _controller.bibController.text = '';
-    }
-
-    // Always leave name, grade, and team fields empty for manual entry
-    // Only the bib field differs between conflict types
-    _controller.nameController.text = '';
-    _controller.gradeController.text = '';
-    _controller.teamController.text = '';
-  }
-
   @override
   void dispose() {
     // Controller will be disposed through the Provider
     super.dispose();
   }
 
-  Future<void> _loadTeams() async {
-    try {
-      // Load teams using the controller's teams getter (from MasterRace)
-      final teams = await _controller.teams;
+  Future<void> _loadSchools() async {
+    // Load schools from the database
+    final race = await DatabaseHelper.instance.getRaceById(_controller.raceId);
 
-      // Check if widget is still mounted before calling setState
-      if (!mounted) return;
+    // Check if widget is still mounted before calling setState
+    if (!mounted) return;
 
+    if (race != null) {
       setState(() {
-        _teams = teams;
-        _isLoadingTeams = false;
+        _schools = race.teams;
       });
-    } catch (e) {
-      // Check if widget is still mounted before calling setState
-      if (!mounted) return;
-
+    } else {
       setState(() {
-        _teams = [];
-        _isLoadingTeams = false;
+        _schools = [];
       });
     }
   }
 
-  Future<void> _handleSubmit(RaceRunner raceRunner) async {
+  void _handleSubmitRunner(RunnerRecord runner) {
     // Transfer form data to controller for resolution
-    _controller.nameController.text = raceRunner.runner.name!;
-    _controller.gradeController.text = raceRunner.runner.grade!.toString();
-    _controller.teamController.text = raceRunner.team.name!;
-    _controller.bibController.text = raceRunner.runner.bibNumber!;
+    _controller.nameController.text = runner.name;
+    _controller.gradeController.text = runner.grade.toString();
+    _controller.schoolController.text = runner.school;
 
     // Now call the controller's method to create the runner
-    await _controller.createNewRunner();
+    _controller.createNewRunner();
   }
 
   Widget _buildCreateNewForm() {
-    if (_isLoadingTeams) {
-      return const Expanded(
-        child: Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
-    }
-
     return Expanded(
       child: SingleChildScrollView(
         child: RunnerInputForm(
-          raceId: widget.raceId,
-          initialRaceRunner: _controller.raceRunner,
-          teamOptions: _teams,
-          onSubmit: _handleSubmit,
-          getRunnerByBib: _controller.masterRace.db.getRunnerByBib,
+          initialName: _controller.nameController.text,
+          initialGrade: _controller.gradeController.text,
+          initialSchool: _controller.schoolController.text,
+          initialBib: _controller.record.bib,
+          schoolOptions: _schools,
+          raceId: _controller.raceId,
+          onSubmit: _handleSubmitRunner,
           submitButtonText: 'Create New Runner',
           useSheetLayout: false,
-          showBibField: true,
-          bibController: _controller.bibController,
+          showBibField: false,
         ),
       ),
     );
@@ -148,6 +106,21 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_controller.record.error == null) {
+      // Use a post-frame callback instead of Future.microtask
+      // This avoids the BuildContext async gap warning
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          Navigator.of(context).pop();
+        }
+      });
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
     return ChangeNotifierProvider.value(
       value: _controller,
       child: Scaffold(
@@ -198,7 +171,7 @@ class _ResolveBibNumberScreenState extends State<ResolveBibNumberScreen> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'We could not identify this runner with bib number ${_controller.raceRunner.runner.bibNumber}.\nPlease choose an existing runner or create a new one.',
+                                'We could not identify this runner with bib number ${_controller.record.bib}.\nPlease choose an existing runner or create a new one.',
                                 style: const TextStyle(fontSize: 14),
                               ),
                             ],

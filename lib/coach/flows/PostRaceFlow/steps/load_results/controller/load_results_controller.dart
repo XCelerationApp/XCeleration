@@ -2,35 +2,36 @@ import 'package:flutter/material.dart';
 import 'package:xceleration/core/utils/logger.dart';
 import 'package:xceleration/core/services/device_connection_service.dart';
 import 'package:xceleration/core/utils/decode_utils.dart';
-import 'package:xceleration/core/components/dialog_utils.dart';
 import 'package:xceleration/core/utils/enums.dart';
-import 'package:xceleration/shared/models/database/master_race.dart';
-import 'package:xceleration/shared/models/timing_records/bib_datum.dart';
-import 'package:xceleration/shared/models/timing_records/conflict.dart';
+import 'package:xceleration/coach/race_screen/widgets/runner_record.dart';
+import 'package:xceleration/coach/merge_conflicts/model/timing_data.dart';
+import '../../../../../../shared/models/time_record.dart';
+import '../../../../../../core/utils/database_helper.dart';
 import 'package:xceleration/core/utils/sheet_utils.dart';
 import 'package:xceleration/core/utils/time_formatter.dart';
 import 'package:xceleration/coach/resolve_bib_number_screen/widgets/bib_conflicts_overview.dart';
 import 'package:xceleration/coach/merge_conflicts/screen/merge_conflicts_screen.dart';
 import 'package:provider/provider.dart';
-import '../../../../../../core/utils/encode_utils.dart';
+
+import '../../../../../../core/utils/encode_utils.dart' as encode_utils;
 import '../../../../../merge_conflicts/controller/merge_conflicts_controller.dart';
-import 'package:xceleration/shared/models/timing_records/timing_datum.dart';
-import 'package:xceleration/shared/models/database/base_models.dart';
-import 'package:xceleration/shared/models/timing_records/timing_chunk.dart';
+import '../../../../../race_results/model/results_record.dart';
 
 /// Controller that manages loading and processing of race results
 class LoadResultsController with ChangeNotifier {
-  final MasterRace masterRace;
+  final int raceId;
   bool _resultsLoaded = false;
   bool _hasBibConflicts = false;
   bool _hasTimingConflicts = false;
-  List<RaceResult> results = [];
-  List<TimingChunk>? timingChunks;
-  List<dynamic>? raceRunners;
+  List<ResultsRecord> results = [];
+  TimingData? timingData;
+  List<RunnerRecord>? runnerRecords;
   late final DevicesManager devices;
+  final Function() callback;
 
   LoadResultsController({
-    required this.masterRace,
+    required this.raceId,
+    required this.callback,
   }) {
     devices = DeviceConnectionService.createDevices(
       DeviceName.coach,
@@ -66,59 +67,390 @@ class LoadResultsController with ChangeNotifier {
   Future<void> resetDevices() async {
     devices.reset();
     // Re-encode and assign runner data after reset
-    final encoded = await BibEncodeUtils.getEncodedRunnersBibData(masterRace);
+    final encoded = await encode_utils.getEncodedRunnersData(raceId);
     devices.bibRecorder?.data = encoded;
     Logger.d('POST-RESET: Encoded runners data length: ${encoded.length}');
     resultsLoaded = false;
     hasBibConflicts = false;
     hasTimingConflicts = false;
     results = [];
-    timingChunks = null;
-    raceRunners = null;
+    timingData = null;
+    runnerRecords = null;
     notifyListeners();
   }
 
   /// Loads saved results from the database
   Future<void> loadResults() async {
-    try {
-      final List<RaceResult> savedResults = await masterRace.results;
+    final List<ResultsRecord>? savedResults =
+        await DatabaseHelper.instance.getRaceResultsData(raceId);
 
-      if (savedResults.isNotEmpty) {
-        results = savedResults;
-        resultsLoaded = true;
-      }
-    } catch (e) {
-      Logger.e('Error loading results: $e');
+    if (savedResults != null && savedResults.isNotEmpty) {
+      results = savedResults;
+      resultsLoaded = true;
+    } else {
+      // // Add mock data when no real data exists
+      // results = _createMockResults();
+      // resultsLoaded = true;
+      // Logger.d('No saved results found. Using mock data instead.');
     }
 
     notifyListeners();
   }
 
+  // /// Creates mock result records for testing
+  // List<ResultsRecord> _createMockResults() {
+  //   List<ResultsRecord> mockResults = [
+  //     // Regular results (no conflicts)
+  //     ResultsRecord(
+  //       raceId: raceId,
+  //       runnerId: 101,
+  //       place: 1,
+  //       name: 'Alex Johnson',
+  //       school: 'Eagles',
+  //       grade: 12,
+  //       bib: '101',
+  //       finishTime: const Duration(minutes: 12, seconds: 34, milliseconds: 500),
+  //     ),
+  //     ResultsRecord(
+  //       raceId: raceId,
+  //       runnerId: 102,
+  //       place: 2,
+  //       name: 'Maria Garcia',
+  //       school: 'Falcons',
+  //       grade: 11,
+  //       bib: '202',
+  //       finishTime: const Duration(minutes: 12, seconds: 45, milliseconds: 300),
+  //     ),
+  //     ResultsRecord(
+  //       raceId: raceId,
+  //       runnerId: 103,
+  //       place: 3,
+  //       name: 'James Wilson',
+  //       school: 'Eagles',
+  //       grade: 10,
+  //       bib: '303',
+  //       finishTime: const Duration(minutes: 12, seconds: 58, milliseconds: 700),
+  //     ),
+  //   ];
+
+  //   // Creating a missing time conflict
+  //   // A runner with TBD (To Be Determined) time that needs to be resolved
+  //   ResultsRecord missingTimeResult = ResultsRecord(
+  //     raceId: raceId,
+  //     runnerId: 104,
+  //     place: 4,
+  //     name: 'Sophie Martinez',
+  //     school: 'Hawks',
+  //     grade: 12,
+  //     bib: '404',
+  //     finishTime: Duration.zero, // Missing time that needs to be resolved
+  //   );
+
+  //   // Adding more regular runners
+  //   ResultsRecord additionalResult1 = ResultsRecord(
+  //     raceId: raceId,
+  //     runnerId: 106,
+  //     place: 6,
+  //     name: 'Emily Parker',
+  //     school: 'Lions',
+  //     grade: 11,
+  //     bib: '606',
+  //     finishTime: const Duration(minutes: 13, seconds: 35, milliseconds: 200),
+  //   );
+
+  //   ResultsRecord additionalResult2 = ResultsRecord(
+  //     raceId: raceId,
+  //     runnerId: 107,
+  //     place: 7,
+  //     name: 'David Rodriguez',
+  //     school: 'Tigers',
+  //     grade: 10,
+  //     bib: '707',
+  //     finishTime: const Duration(minutes: 13, seconds: 46, milliseconds: 800),
+  //   );
+
+  //   // Set up the timing data and conflict for the runners
+  //   timingData = TimingData(
+  //     records: [
+  //       // First 3 confirmed runners
+  //       TimeRecord(
+  //         elapsedTime: '12:34.5',
+  //         isConfirmed: true,
+  //         type: RecordType.runnerTime,
+  //         place: 1,
+  //         name: 'Alex Johnson',
+  //         school: 'Eagles',
+  //         grade: 12,
+  //         bib: '101',
+  //       ),
+  //       TimeRecord(
+  //         elapsedTime: '12:45.3',
+  //         isConfirmed: true,
+  //         type: RecordType.runnerTime,
+  //         place: 2,
+  //         name: 'Maria Garcia',
+  //         school: 'Falcons',
+  //         grade: 11,
+  //         bib: '202',
+  //       ),
+  //       TimeRecord(
+  //         elapsedTime: '12:58.7',
+  //         isConfirmed: true,
+  //         type: RecordType.runnerTime,
+  //         place: 3,
+  //         name: 'James Wilson',
+  //         school: 'Eagles',
+  //         grade: 10,
+  //         bib: '303',
+  //       ),
+  //       // Missing time with TBD time
+  //       TimeRecord(
+  //         elapsedTime: 'TBD',
+  //         isConfirmed: false,
+  //         type: RecordType.runnerTime,
+  //         place: 4,
+  //         name: 'Sophie Martinez',
+  //         school: 'Hawks',
+  //         grade: 12,
+  //         bib: '404',
+  //         conflict: ConflictDetails(
+  //           type: RecordType.missingTime,
+  //           isResolved: false,
+  //           data: {'numTimes': 4, 'offBy': 1},
+  //         ),
+  //       ),
+  //       // Missing time conflict marker
+  //       TimeRecord(
+  //         elapsedTime: '13:22.6',
+  //         type: RecordType.missingTime,
+  //         place: 4,
+  //         conflict: ConflictDetails(
+  //           type: RecordType.missingTime,
+  //           isResolved: false,
+  //           data: {'numTimes': 4, 'offBy': 1},
+  //         ),
+  //       ),
+  //       // Regular confirmed runner
+  //       TimeRecord(
+  //         elapsedTime: '13:22.6',
+  //         isConfirmed: true,
+  //         type: RecordType.runnerTime,
+  //         place: 5,
+  //         name: 'Michael Brown',
+  //         school: 'Falcons',
+  //         grade: 9,
+  //         bib: '505',
+  //       ),
+  //       // Additional confirmed runners
+  //       TimeRecord(
+  //         elapsedTime: '13:35.2',
+  //         isConfirmed: true,
+  //         type: RecordType.runnerTime,
+  //         place: 6,
+  //         name: 'Emily Parker',
+  //         school: 'Lions',
+  //         grade: 11,
+  //         bib: '606',
+  //       ),
+  //       TimeRecord(
+  //         elapsedTime: '13:46.8',
+  //         isConfirmed: true,
+  //         type: RecordType.runnerTime,
+  //         place: 7,
+  //         name: 'David Rodriguez',
+  //         school: 'Tigers',
+  //         grade: 10,
+  //         bib: '707',
+  //       ),
+  //       // Additional confirmed runners
+  //       TimeRecord(
+  //         elapsedTime: '13:55.3',
+  //         isConfirmed: true,
+  //         type: RecordType.runnerTime,
+  //         place: 8,
+  //         name: 'Sarah Williams',
+  //         school: 'Panthers',
+  //         grade: 12,
+  //         bib: '808',
+  //       ),
+  //       TimeRecord(
+  //         elapsedTime: '14:07.9',
+  //         isConfirmed: true,
+  //         type: RecordType.runnerTime,
+  //         place: 9,
+  //         name: 'Ryan Thompson',
+  //         school: 'Lions',
+  //         grade: 11,
+  //         bib: '909',
+  //       ),
+  //       TimeRecord(
+  //         elapsedTime: '14:23.4',
+  //         isConfirmed: true,
+  //         type: RecordType.runnerTime,
+  //         place: 10,
+  //         name: 'Jessica Lee',
+  //         school: 'Eagles',
+  //         grade: 9,
+  //         bib: '1010',
+  //       ),
+  //     ],
+  //     endTime: '14:30.0',
+  //   );
+
+  //   // Add the runner records
+  //   runnerRecords = [
+  //     RunnerRecord(
+  //       runnerId: 101,
+  //       raceId: raceId,
+  //       name: 'Alex Johnson',
+  //       school: 'Eagles',
+  //       grade: 12,
+  //       bib: '101',
+  //     ),
+  //     RunnerRecord(
+  //       runnerId: 102,
+  //       raceId: raceId,
+  //       name: 'Maria Garcia',
+  //       school: 'Falcons',
+  //       grade: 11,
+  //       bib: '202',
+  //     ),
+  //     RunnerRecord(
+  //       runnerId: 103,
+  //       raceId: raceId,
+  //       name: 'James Wilson',
+  //       school: 'Eagles',
+  //       grade: 10,
+  //       bib: '303',
+  //     ),
+  //     RunnerRecord(
+  //       runnerId: 104,
+  //       raceId: raceId,
+  //       name: 'Sophie Martinez',
+  //       school: 'Hawks',
+  //       grade: 12,
+  //       bib: '404',
+  //     ),
+  //     RunnerRecord(
+  //       runnerId: 105,
+  //       raceId: raceId,
+  //       name: 'Michael Brown',
+  //       school: 'Falcons',
+  //       grade: 9,
+  //       bib: '505',
+  //     ),
+  //     RunnerRecord(
+  //       runnerId: 106,
+  //       raceId: raceId,
+  //       name: 'Emily Parker',
+  //       school: 'Lions',
+  //       grade: 11,
+  //       bib: '606',
+  //     ),
+  //     RunnerRecord(
+  //       runnerId: 107,
+  //       raceId: raceId,
+  //       name: 'David Rodriguez',
+  //       school: 'Tigers',
+  //       grade: 10,
+  //       bib: '707',
+  //     ),
+  //     RunnerRecord(
+  //       runnerId: 108,
+  //       raceId: raceId,
+  //       name: 'Sarah Williams',
+  //       school: 'Panthers',
+  //       grade: 12,
+  //       bib: '808',
+  //     ),
+  //     RunnerRecord(
+  //       runnerId: 109,
+  //       raceId: raceId,
+  //       name: 'Ryan Thompson',
+  //       school: 'Lions',
+  //       grade: 11,
+  //       bib: '909',
+  //     ),
+  //     RunnerRecord(
+  //       runnerId: 110,
+  //       raceId: raceId,
+  //       name: 'Jessica Lee',
+  //       school: 'Eagles',
+  //       grade: 9,
+  //       bib: '1010',
+  //     ),
+  //   ];
+
+  //   // Set conflict flags for the controller
+  //   hasBibConflicts = false; // No bib conflicts
+  //   hasTimingConflicts = true;
+
+  //   // Add the missing time result to our mock results
+  //   mockResults.add(missingTimeResult);
+
+  //   // Add one more regular result
+  //   mockResults.add(ResultsRecord(
+  //     raceId: raceId,
+  //     runnerId: 105,
+  //     place: 5,
+  //     name: 'Michael Brown',
+  //     school: 'Falcons',
+  //     grade: 9,
+  //     bib: '505',
+  //     finishTime: const Duration(minutes: 13, seconds: 22, milliseconds: 600),
+  //   ));
+
+  //   // Add additional runner results
+  //   mockResults.add(additionalResult1);
+  //   mockResults.add(additionalResult2);
+
+  //   // Add additional confirmed results
+  //   mockResults.add(ResultsRecord(
+  //     raceId: raceId,
+  //     runnerId: 108,
+  //     place: 8,
+  //     name: 'Sarah Williams',
+  //     school: 'Panthers',
+  //     grade: 12,
+  //     bib: '808',
+  //     finishTime: const Duration(minutes: 13, seconds: 55, milliseconds: 300),
+  //   ));
+
+  //   mockResults.add(ResultsRecord(
+  //     raceId: raceId,
+  //     runnerId: 109,
+  //     place: 9,
+  //     name: 'Ryan Thompson',
+  //     school: 'Lions',
+  //     grade: 11,
+  //     bib: '909',
+  //     finishTime: const Duration(minutes: 14, seconds: 7, milliseconds: 900),
+  //   ));
+
+  //   mockResults.add(ResultsRecord(
+  //     raceId: raceId,
+  //     runnerId: 110,
+  //     place: 10,
+  //     name: 'Jessica Lee',
+  //     school: 'Eagles',
+  //     grade: 9,
+  //     bib: '1010',
+  //     finishTime: const Duration(minutes: 14, seconds: 23, milliseconds: 400),
+  //   ));
+
+  //   return mockResults;
+  // }
+
   /// Saves race results to the database
-  Future<void> saveRaceResults(List<RaceResult> results) async {
+  Future<void> saveRaceResults(List<ResultsRecord> resultRecords) async {
     try {
-      await masterRace.saveResults(results);
+      await DatabaseHelper.instance.saveRaceResults(
+        raceId,
+        resultRecords,
+      );
     } catch (e) {
       Logger.d('Error in saveRaceResults: $e');
       rethrow;
-    }
-  }
-
-  /// Saves the current race results when user explicitly requests it (e.g., clicks Next)
-  Future<void> saveCurrentResults() async {
-    Logger.d('User requested to save current results');
-    if (!hasBibConflicts &&
-        !hasTimingConflicts &&
-        timingChunks != null &&
-        raceRunners != null) {
-      await _mergeBibDataWithTimingChunksAndSaveResults();
-      notifyListeners();
-      Logger.d('Results saved successfully');
-    } else {
-      Logger.d(
-          'Cannot save results - conflicts still exist or data incomplete');
-      Logger.d(
-          'Bib conflicts: $hasBibConflicts, Timing conflicts: $hasTimingConflicts');
     }
   }
 
@@ -126,321 +458,209 @@ class LoadResultsController with ChangeNotifier {
   Future<void> processReceivedData(BuildContext context) async {
     String? bibRecordsData = devices.bibRecorder?.data;
     String? finishTimesData = devices.raceTimer?.data;
-
     Logger.d(
         'Bib records data: ${bibRecordsData != null ? "Available" : "Null"}');
     Logger.d(
         'Finish times data: ${finishTimesData != null ? "Available" : "Null"}');
 
     if (bibRecordsData != null && finishTimesData != null) {
-      final List<BibDatum>? bibData =
-          await BibDecodeUtils.decodeEncodedRunners(bibRecordsData, context);
-
-      Logger.d('Loaded bib data: ${bibData?.length ?? 'null'}');
-
-      raceRunners = bibData == null
-          ? []
-          : await Future.wait(
-              bibData.map((bibDatum) async {
-                Logger.d(
-                    'LoadResultsController: Processing bib: ${bibDatum.bib}');
-                final found = await masterRace.getRaceRunnerByBib(bibDatum.bib);
-                if (found != null) {
-                  Logger.d(
-                      'LoadResultsController: Found race runner for bib ${bibDatum.bib}: ${found.runner.name}');
-                  return found;
-                } else {
-                  Logger.d(
-                      'LoadResultsController: No race runner found for bib ${bibDatum.bib}, returning bib number as conflict');
-                  return int.tryParse(bibDatum.bib) ?? 0;
-                }
-              }),
-            );
-
-      Logger.d(
-          'LoadResultsController: Processed raceRunners: ${raceRunners?.length ?? 0} entries');
-
-      if (raceRunners!.isEmpty) {
-        Logger.e('LoadResultsController: No race runners loaded');
-        raceRunners = null;
-      } else {
-        Logger.d(
-            'LoadResultsController: Race runners loaded successfully: ${raceRunners!.length} entries');
-      }
+      runnerRecords = await processEncodedBibRecordsData(
+          DatabaseHelper.instance, bibRecordsData, context, raceId);
 
       // Check if context is still mounted after async operation
       if (!context.mounted) return;
 
-      // Decode timing data using existing method
-      final timingData =
-          await TimingDecodeUtils.decodeEncodedTimingData(finishTimesData);
+      Logger.d('Processed runner records: ${runnerRecords?.length ?? 0}');
 
-      Logger.d('Loaded timing data: ${timingData.length}');
-
-      // Immediately convert to timing chunks for internal use
-      timingChunks = timingChunksFromTimingData(timingData);
-
-      Logger.d('Converted to timing chunks: ${timingChunks?.length ?? 0}');
+      timingData = await processEncodedTimingData(finishTimesData, context);
 
       // Check if context is still mounted after second async operation
       if (!context.mounted) return;
 
-      _resultsLoaded = true;
+      Logger.d(
+          'Processed timing data: ${timingData?.records.length ?? 0} records');
+
+      resultsLoaded = true;
       notifyListeners();
-
-      await _ensureBibNumberAndRunnerRecordLengthsAreEqual();
-
-      await _checkForConflicts();
+      await _checkForConflictsAndSaveResults();
     } else {
-      Logger.e(
+      Logger.d(
           'Missing data source: bibRecordsData or finishTimesData is null');
-      DialogUtils.showErrorDialog(
-        context,
-        message: 'No data received from assistant devices.',
-      );
     }
   }
 
-  /// Calculates total timing records across all chunks
-  int _calculateTotalTimingRecords() {
-    if (timingChunks == null) return 0;
-    return timingChunks!.fold(0, (sum, chunk) => sum + chunk.recordCount);
-  }
-
-  Future<void> _ensureBibNumberAndRunnerRecordLengthsAreEqual() async {
-    if (raceRunners != null && timingChunks != null) {
-      int totalTimingRecords = _calculateTotalTimingRecords();
-
-      if (raceRunners!.length == totalTimingRecords) {
-        // They are equal
-        return;
-      }
-
-      Logger.d('Bib number and timing record lengths are not equal');
-      int diff = raceRunners!.length - totalTimingRecords;
-      Logger.d(
-          'Difference: $diff (raceRunners: ${raceRunners!.length}, timingRecords: $totalTimingRecords)');
-
-      if (diff > 0) {
-        // More race runners than timing records - remove excess race runners
-        // But preserve conflict entries (integers) for resolution
-        Logger.d(
-            'Removing $diff records from race runners (preserving conflicts)');
-        Logger.d('Before removal: raceRunners length = ${raceRunners!.length}');
-
-        // Count how many valid RaceRunner entries we have vs conflicts (integers)
-        int validRunnerCount = raceRunners!.whereType<RaceRunner>().length;
-        int conflictCount =
-            raceRunners!.whereType<int>().length; // Keep as is for int type
-        Logger.d('Valid runners: $validRunnerCount, Conflicts: $conflictCount');
-
-        // Only remove from the valid runners, keep conflicts for resolution
-        if (validRunnerCount >= diff) {
-          // Remove excess valid runners only
-          int removeCount = diff;
-          raceRunners!.removeWhere((runner) {
-            if (removeCount > 0 && runner is RaceRunner) {
-              removeCount--;
-              return true;
-            }
-            return false;
-          });
-          Logger.d(
-              'Removed $diff excess valid runners, kept $conflictCount conflicts');
-        } else {
-          // Not enough valid runners to remove, this shouldn't happen in normal flow
-          Logger.d(
-              'Warning: Not enough valid runners to remove: need $diff, have $validRunnerCount');
-        }
-
-        Logger.d('After removal: raceRunners length = ${raceRunners!.length}');
-      } else if (diff < 0) {
-        // More timing records than race runners - add missing time conflict
-        Logger.d('Adding ${diff.abs()} missing time records');
-
-        // Check if the last chunk already has a missing time conflict
-        if (timingChunks!.isNotEmpty &&
-            timingChunks!.last.hasConflict &&
-            timingChunks!.last.conflictRecord!.conflict!.type ==
-                ConflictType.missingTime) {
-          // Increase the offBy of the existing conflict
-          timingChunks!.last.conflictRecord!.conflict!.offBy += diff.abs();
-          Logger.d(
-              'Increased existing missing time conflict offBy to: ${timingChunks!.last.conflictRecord!.conflict!.offBy}');
-        } else {
-          // Create a new conflict chunk
-          timingChunks!.add(TimingChunk(
-            timingData: [],
-            conflictRecord: TimingDatum(
-              time: 'MISSING_TIMES',
-              conflict:
-                  Conflict(type: ConflictType.missingTime, offBy: diff.abs()),
-            ),
-          ));
-          Logger.d(
-              'Added new missing time conflict chunk with offBy: ${diff.abs()}');
-        }
-      }
-    }
-  }
-
-  Future<void> _checkForConflicts() async {
-    hasBibConflicts = containsBibConflicts();
-    hasTimingConflicts = containsTimingConflicts();
-    Logger.d(
-        'LoadResultsController: Conflict check - Bib conflicts: $hasBibConflicts, Timing conflicts: $hasTimingConflicts');
-    Logger.d(
-        'LoadResultsController: Race runners count: ${raceRunners?.length}, Timing chunks count: ${timingChunks?.length}');
+  Future<void> _checkForConflictsAndSaveResults() async {
+    hasBibConflicts =
+        runnerRecords != null ? containsBibConflicts(runnerRecords!) : false;
+    hasTimingConflicts =
+        timingData != null ? containsTimingConflicts(timingData!) : false;
     notifyListeners();
+
+    if (!hasBibConflicts &&
+        !hasTimingConflicts &&
+        timingData != null &&
+        runnerRecords != null) {
+      final List<ResultsRecord> mergedResults =
+          await _mergeRunnerRecordsWithTimingData(timingData!, runnerRecords!);
+      Logger.d('Data merged, created ${mergedResults.length} result records');
+
+      results = mergedResults;
+      notifyListeners();
+      await saveRaceResults(mergedResults);
+      callback();
+    }
   }
 
-  /// Merges runner records with timing chunks
-  Future<List<RaceResult>> _mergeBibDataWithTimingChunksAndSaveResults() async {
-    if (timingChunks == null || raceRunners == null) {
-      Logger.e('LoadResultsController: Timing chunks or race runners is null');
-      return [];
-    }
+  /// Merges runner records with timing data
+  Future<List<ResultsRecord>> _mergeRunnerRecordsWithTimingData(
+      TimingData timingData, List<RunnerRecord> runnerRecords) async {
+    final List<ResultsRecord> mergedRecords = [];
+    final List<TimeRecord> records = timingData.records
+        .where((record) => record.type == RecordType.runnerTime)
+        .toList();
 
-    // Flatten timing chunks into individual timing records, excluding conflicts
-    List<TimingDatum> timingRecords = [];
-    for (var chunk in timingChunks!) {
-      timingRecords.addAll(chunk.timingData);
-    }
+    for (var i = 0; i < records.length; i++) {
+      if (i >= runnerRecords.length) break;
 
-    if (timingRecords.length != raceRunners!.length) {
-      Logger.e(
-          'LoadResultsController: Timing records and race runners count mismatch: ${timingRecords.length} vs ${raceRunners!.length}');
-      return [];
-    }
-
-    Logger.d(
-        'LoadResultsController: Starting to save ${timingRecords.length} results');
-
-    for (var i = 0; i < timingRecords.length; i++) {
-      final raceRunner = raceRunners![i];
-      final timingDatum = timingRecords[i];
-
-      Logger.d(
-          'LoadResultsController: Processing result ${i + 1}/${timingRecords.length}');
+      final runnerRecord = runnerRecords[i];
+      final timeRecord = records[i];
 
       // Convert elapsed time string to Duration
       Duration finishDuration;
-      finishDuration = TimeFormatter.loadDurationFromString(timingDatum.time) ??
-          Duration.zero;
+      finishDuration =
+          TimeFormatter.loadDurationFromString(timeRecord.elapsedTime) ??
+              Duration.zero;
 
-      // Skip if runner is null; it will be handled by resolver later
-      if (raceRunner == null) {
-        continue;
-      }
+      // Get or create runner ID
+      int runnerId = runnerRecord.runnerId ?? await _findRunnerId(runnerRecord);
 
-      final runner = raceRunner.runner;
-      final team = raceRunner.team;
+      mergedRecords.add(ResultsRecord(
+        bib: runnerRecord.bib,
+        place: timeRecord.place!,
+        name: runnerRecord.name,
+        school: runnerRecord.school,
+        grade: runnerRecord.grade,
+        finishTime: finishDuration,
+        raceId: raceId,
+        runnerId: runnerId,
+      ));
+    }
+    return mergedRecords;
+  }
 
-      Logger.d(
-          'LoadResultsController: About to save result for runner: ${runner.name}, place: ${i + 1}, team: ${team.name}');
-      print(
-          '🔥 LoadResultsController: Team details - name: ${team.name}, teamId: ${team.teamId}, abbreviation: ${team.abbreviation}, isValid: ${team.isValid}');
-      print(
-          '🔥 LoadResultsController: Runner details - name: ${runner.name}, runnerId: ${runner.runnerId}, bib: ${runner.bibNumber}, isValid: ${runner.isValid}');
-
-      try {
-        final raceResult = RaceResult(
-          raceId: masterRace.raceId, // Add missing raceId
-          runner: runner,
-          team: team,
-          place: i + 1, // 1-based place
-          finishTime: finishDuration,
-        );
-        print(
-            '🔥 LoadResultsController: Created RaceResult - isValid: ${raceResult.isValid}, raceId: ${raceResult.raceId}, resultId: ${raceResult.resultId}');
-
-        await masterRace.addResult(raceResult);
-        print(
-            '🔥 LoadResultsController: Successfully saved result for runner: ${runner.name}');
-      } catch (e) {
-        print(
-            '🔥 LoadResultsController: Failed to save result for runner: ${runner.name}, error: $e');
-      }
+  /// Gets an existing runner ID or creates a new one if needed
+  Future<int> _findRunnerId(RunnerRecord record) async {
+    if (record.runnerId != null) {
+      return record.runnerId!;
     }
 
-    Logger.d(
-        'LoadResultsController: Finished saving results, now fetching them back');
-    results = await masterRace.results;
-    Logger.d(
-        'LoadResultsController: Data merged, created ${results.length} result records for raceId: ${masterRace.raceId}');
-    Logger.d(
-        'LoadResultsController: MasterRace instance: ${masterRace.hashCode}');
+    try {
+      // Try to find runner by bib number in this race
+      final runner =
+          await DatabaseHelper.instance.getRaceRunnerByBib(raceId, record.bib);
+      if (runner != null && runner.runnerId != null) {
+        Logger.d(
+            'Found existing runner ID: ${runner.runnerId} for bib ${record.bib}');
+        return runner.runnerId!;
+      }
 
-    return results;
+      Logger.d('No runner ID found for bib ${record.bib}, using 0 as fallback');
+      return 0; // Fallback ID if we can't find a valid ID
+    } catch (e) {
+      Logger.d('Error finding runner ID: $e');
+      return 0; // Fallback ID in case of error
+    }
+  }
+
+  /// Loads test data for development purposes
+  Future<void> loadTestData(BuildContext context) async {
+    Logger.d('Loading test data...');
+    // Fake encoded data strings
+    final fakeBibRecordsData = '1 2 30 101';
+    final fakeFinishTimesData = TimingData(records: [
+      TimeRecord(
+        elapsedTime: '1.0',
+        isConfirmed: true,
+        conflict: null,
+        type: RecordType.runnerTime,
+        place: 1,
+      ),
+      TimeRecord(
+        elapsedTime: '2.0',
+        isConfirmed: true,
+        conflict: null,
+        type: RecordType.runnerTime,
+        place: 2,
+      ),
+      TimeRecord(
+        elapsedTime: '3.0',
+        isConfirmed: true,
+        conflict: null,
+        type: RecordType.runnerTime,
+        place: 3,
+      ),
+      TimeRecord(
+        elapsedTime: '3.5',
+        isConfirmed: true,
+        conflict: null,
+        place: 3,
+        type: RecordType.confirmRunner,
+      ),
+      TimeRecord(
+        elapsedTime: 'TBD',
+        isConfirmed: false,
+        conflict: ConflictDetails(
+          type: RecordType.missingTime,
+          data: {'numTimes': 4, 'offBy': 1},
+        ),
+        place: 4,
+        type: RecordType.runnerTime,
+      ),
+      TimeRecord(
+        elapsedTime: '4.0',
+        isConfirmed: false,
+        conflict: ConflictDetails(
+          type: RecordType.missingTime,
+          data: {'numTimes': 4, 'offBy': 1},
+        ),
+        place: 4,
+        type: RecordType.missingTime,
+      ),
+    ], endTime: '13.7');
+
+    // Inject fake data into the devices
+    devices.bibRecorder?.data = fakeBibRecordsData;
+    devices.raceTimer?.data = fakeFinishTimesData.encode();
+
+    // Process the fake data
+    await processReceivedData(context);
   }
 
   /// Shows sheet for resolving bib conflicts
   Future<void> showBibConflictsSheet(BuildContext context) async {
-    if (raceRunners == null) {
-      Logger.d('Race runners is null, showing error dialog');
-      DialogUtils.showErrorDialog(
-        context,
-        message:
-            'Runner data is missing. Connect to your assistant device and load results first.',
-      );
-      return;
-    }
+    if (runnerRecords == null) return;
 
-    // Check for bib conflicts
-    final hasBibConflicts = raceRunners!.any((runner) => runner is int);
-
-    if (!hasBibConflicts) {
-      Logger.d('No bib conflicts found, showing info dialog');
-      DialogUtils.showErrorDialog(
-        context,
-        message: 'No bib number conflicts found to resolve.',
-      );
-      return;
-    }
-
-    Logger.d('About to call sheet function for bib conflicts');
-    List<RaceRunner?>? updatedRaceRunners;
-    try {
-      // Check if context is still mounted
-      if (!context.mounted) {
-        Logger.d('Context is not mounted, cannot show sheet');
-        return;
-      }
-
-      // Try to create the BibConflictsOverview widget first
-      final bibConflictsWidget = BibConflictsOverview(
-        masterRace: masterRace,
-        raceRunners: raceRunners!, // Pass the full list including conflicts
-        onResolved: (updatedRaceRunners) {
-          Navigator.pop(context, updatedRaceRunners);
+    final List<RunnerRecord>? updatedRunnerRecords = await sheet(
+      context: context,
+      title: 'Resolve Bib Numbers',
+      body: BibConflictsOverview(
+        records: runnerRecords!,
+        raceId: raceId,
+        onConflictSelected: (records) {
+          Navigator.pop(context, records);
         },
-      );
-
-      updatedRaceRunners = await sheet(
-        context: context,
-        title: 'Resolve Bib Numbers',
-        body: bibConflictsWidget,
-        useRootNavigator: true,
-      );
-    } catch (e, stackTrace) {
-      Logger.e('Error showing bib conflicts sheet: $e');
-      Logger.e('Stack trace: $stackTrace');
-      DialogUtils.showErrorDialog(
-        context,
-        message: 'Failed to open bib conflict resolution sheet: $e',
-      );
-      return;
-    }
+      ),
+    );
 
     // Update runner records if a result was returned
-    if (updatedRaceRunners != null) {
-      raceRunners = updatedRaceRunners;
-      await _checkForConflicts();
+    if (updatedRunnerRecords != null) {
+      runnerRecords = updatedRunnerRecords;
+      await _checkForConflictsAndSaveResults();
 
       // If there are still timing conflicts, open the timing conflicts sheet
       if (hasTimingConflicts &&
           !hasBibConflicts &&
-          timingChunks != null &&
+          timingData != null &&
           context.mounted) {
         await showTimingConflictsSheet(context);
       }
@@ -449,110 +669,41 @@ class LoadResultsController with ChangeNotifier {
 
   /// Shows sheet for resolving timing conflicts
   Future<void> showTimingConflictsSheet(BuildContext context) async {
-    Logger.d('showTimingConflictsSheet called');
-    Logger.d('Timing chunks: $timingChunks');
-    Logger.d('Race runners: $raceRunners');
-    Logger.d('Context: $context');
-    Logger.d('Context mounted: ${context.mounted}');
+    if (timingData == null || runnerRecords == null) return;
 
-    if (timingChunks == null) {
-      Logger.d('Timing chunks is null, showing error dialog');
-      DialogUtils.showErrorDialog(
-        context,
-        message:
-            'Timing data is missing. Connect to your assistant device and load results first.',
-      );
-      return;
-    }
-    if (raceRunners == null) {
-      Logger.d('Race runners is null, showing error dialog');
-      DialogUtils.showErrorDialog(
-        context,
-        message:
-            'Runner data is missing. Connect to your assistant device and load results first.',
-      );
-      return;
-    }
-
-    // Only include chunks that actually have a conflict to avoid UI build errors
-    final List<TimingChunk> conflictChunks =
-        timingChunks!.where((c) => c.hasConflict).toList();
-    Logger.d(
-        'Found ${conflictChunks.length} conflict chunks out of ${timingChunks!.length} total chunks');
-    Logger.d(
-        'Conflict chunks details: ${conflictChunks.map((c) => 'hasConflict=${c.hasConflict}, recordCount=${c.recordCount}').toList()}');
-
-    if (conflictChunks.isEmpty) {
-      Logger.d('No conflict chunks found, showing info dialog');
-      DialogUtils.showErrorDialog(
-        context,
-        message: 'No timing conflicts found to resolve.',
-      );
-      return;
-    }
-
-    Logger.d('About to call sheet function');
-    List<TimingChunk>? updatedTimingChunks;
-    try {
-      updatedTimingChunks = await sheet(
-        context: context,
-        title: 'Resolve Timing Conflicts',
-        body: ChangeNotifierProvider(
-          create: (_) => MergeConflictsController(
-            masterRace: masterRace,
-            timingChunks: conflictChunks,
-            raceRunners: raceRunners!.whereType<RaceRunner>().toList(),
-          ),
-          child: MergeConflictsScreen(
-            masterRace: masterRace,
-            timingChunks: conflictChunks,
-            raceRunners: raceRunners!.whereType<RaceRunner>().toList(),
-          ),
+    final updatedTimingData = await sheet(
+      context: context,
+      title: 'Resolve Timing Conflicts',
+      body: ChangeNotifierProvider(
+        create: (_) => MergeConflictsController(
+          raceId: raceId,
+          timingData: timingData!,
+          runnerRecords: runnerRecords!,
         ),
-        useBottomPadding: false,
-        useRootNavigator: true,
-      );
-      Logger.d('Sheet function completed successfully');
-    } catch (e, stackTrace) {
-      Logger.d('Error showing timing conflicts sheet: $e');
-      Logger.d('Stack trace: $stackTrace');
-      DialogUtils.showErrorDialog(
-        context,
-        message: 'Failed to open conflict resolution sheet: $e',
-      );
-      return;
-    }
+        child: MergeConflictsScreen(
+          raceId: raceId,
+          timingData: timingData!,
+          runnerRecords: runnerRecords!,
+        ),
+      ),
+      useBottomPadding: false,
+    );
 
-    // Update timing chunks if a result was returned
-    if (updatedTimingChunks != null) {
-      // Find and replace the conflict chunks with the updated ones
-      for (var i = 0; i < timingChunks!.length; i++) {
-        if (timingChunks![i].hasConflict) {
-          // Find the corresponding updated chunk
-          final updatedChunk = updatedTimingChunks.firstWhere(
-            (chunk) => chunk == timingChunks![i],
-            orElse: () => timingChunks![i],
-          );
-          timingChunks![i] = updatedChunk;
-        }
-      }
+    // Update timing data if a result was returned
+    if (updatedTimingData != null) {
+      timingData = updatedTimingData;
 
-      await _checkForConflicts();
+      await _checkForConflictsAndSaveResults();
     }
   }
 
   /// Checks if there are any bib conflicts in the provided records
-  bool containsBibConflicts() {
-    if (raceRunners == null) return false;
-    return raceRunners!.any((runner) => runner is int);
+  bool containsBibConflicts(List<RunnerRecord> records) {
+    return records.any((record) => record.error != null);
   }
 
-  /// Checks if there are any timing conflicts in the timing chunks
-  bool containsTimingConflicts() {
-    if (timingChunks == null) return false;
-
-    return timingChunks!.any((chunk) =>
-        chunk.hasConflict &&
-        chunk.conflictRecord!.conflict!.type != ConflictType.confirmRunner);
+  /// Checks if there are any timing conflicts in the timing data
+  bool containsTimingConflicts(TimingData data) {
+    return data.records.any((record) => record.conflict != null);
   }
 }

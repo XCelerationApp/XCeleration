@@ -2,7 +2,6 @@ name: Enforce Dev to Main PRs
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ main ]
 
 # Grant necessary permissions for auto-merge
@@ -35,7 +34,6 @@ jobs:
       - name: Auto-merge dev→main PR
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.PERSONAL_ACCESS_TOKEN || github.token }}
           script: |
             const pr = context.payload.pull_request;
             
@@ -53,7 +51,7 @@ jobs:
                 pull_number: pr.number,
                 commit_title: `${pr.title} (#${pr.number}) - Auto-merged`,
                 commit_message: `Automatically merged dev to main after branch check passed.\n\nAuthor: @${pr.user.login}`,
-                merge_method: 'merge',
+                merge_method: 'squash',
               });
               
               console.log('✅ PR successfully auto-merged!');

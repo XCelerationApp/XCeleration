@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/typography.dart';
 import 'head_to_head_results_widget.dart';
+import '../controller/race_results_controller.dart';
 import 'package:xceleration/core/utils/color_utils.dart';
-import 'package:xceleration/shared/services/race_results_service.dart';
 
 class HeadToHeadResults extends StatelessWidget {
-  final RaceResultsData raceResultsData;
+  final RaceResultsController controller;
   const HeadToHeadResults({
     super.key,
-    required this.raceResultsData,
+    required this.controller,
   });
 
   @override
@@ -36,7 +36,8 @@ class HeadToHeadResults extends StatelessWidget {
               style: AppTypography.titleSemibold,
             ),
             const SizedBox(height: 16),
-            if (raceResultsData.headToHeadTeamResults.isEmpty)
+            if (controller.headToHeadTeamResults == null ||
+                controller.headToHeadTeamResults!.isEmpty)
               const Center(
                 child: Padding(
                   padding: EdgeInsets.all(16.0),
@@ -47,7 +48,7 @@ class HeadToHeadResults extends StatelessWidget {
                 ),
               )
             else
-              ...raceResultsData.headToHeadTeamResults
+              ...controller.headToHeadTeamResults!
                   .map((matchup) => HeadToHeadResultsWidget(matchup: matchup)),
           ],
         ),

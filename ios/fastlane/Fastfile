@@ -53,7 +53,7 @@ platform :ios do
 
     # Install CocoaPods to ensure dependencies are up to date
     UI.message("Installing CocoaPods dependencies...")
-    cocoapods(podfile: "Podfile", silent: true)
+    cocoapods(podfile: "Podfile")
 
     # Fetch the latest build number from TestFlight and increment it
     begin
@@ -73,13 +73,13 @@ platform :ios do
     begin
       # Step 1: Clean environment
       UI.message("Step 1: Cleaning build environment...")
-      sh "flutter clean > /dev/null"  # Hide stdout but show errors
+      sh "flutter", "clean"
       sh "rm -rf ../../build/ios" rescue UI.message("Build directory already clean")
       
       # Step 2: Handle splash screen (non-blocking)
       UI.message("Step 2: Configuring splash screen...")
       begin
-        sh "dart run flutter_native_splash:create > /dev/null"  # Hide stdout but show errors
+        sh "dart run flutter_native_splash:create"
         UI.success("✅ Splash screen regenerated")
       rescue => e
         UI.important("⚠️ Splash screen generation failed: #{e.message}")
@@ -94,7 +94,7 @@ platform :ios do
       # Step 3: Inject environment variables into project files
       UI.message("Step 3: Injecting environment variables...")
       if ENV["BUNDLE_ID"]
-        sh "SRCROOT=#{File.expand_path('..')} bash ../scripts/inject_env.sh > /dev/null"  # Hide stdout but show errors
+        sh "SRCROOT=#{File.expand_path('..')} bash ../scripts/inject_env.sh"
         UI.success("✅ Environment variables injected")
       else
         UI.message("No BUNDLE_ID found, skipping injection")
@@ -121,22 +121,34 @@ platform :ios do
           UI.error("❌ API key file creation failed")
           raise "API key file was not created properly"
         end
-
+        
+        # Configure automatic code signing
+        UI.message("Configuring automatic code signing...")
+        update_code_signing_settings(
+          path: "Runner.xcodeproj",
+          use_automatic_signing: true,
+          team_id: ENV["TEAM_ID"],
+          targets: ["Runner", "RunnerTests"]
+        )
+        UI.success("✅ Signing environment ready")
+        
         # CI/CD specific setup
         if ENV["CD"]
           UI.message("Applying CI/CD specific configurations...")
           
-          # Xcode version already configured in GitHub Actions workflow
-          UI.message("Using Xcode configured in CI environment")
+          # Ensure Xcode command line tools are configured
+          sh "sudo xcode-select -s /Applications/Xcode.app" rescue UI.message("Xcode path already set")
           
           # Verify team access (optional)
           begin
-            sh "xcrun altool --list-apps --apiKey #{ENV['APP_STORE_CONNECT_API_KEY_ID']} --apiIssuer #{ENV['APP_STORE_CONNECT_ISSUER_ID']} > /dev/null"
+            sh "xcrun altool --list-apps --apiKey #{ENV['APP_STORE_CONNECT_API_KEY_ID']} --apiIssuer #{ENV['APP_STORE_CONNECT_ISSUER_ID']} | head -3"
             UI.success("✅ Team access verified")
           rescue => e
             UI.important("⚠️ Team access verification failed: #{e.message}")
             UI.message("Continuing with build...")
           end
+          
+
           
           UI.success("✅ CI/CD environment configured")
         else
@@ -180,7 +192,8 @@ platform :ios do
           shallow_clone: true,  # Faster for CI/CD
           clone_branch_directly: true,  # More reliable for CI/CD
           force_for_new_devices: false,  # Don't regenerate for readonly
-          skip_confirmation: true  # Don't prompt in CI/CD
+          skip_confirmation: true,  # Don't prompt in CI/CD
+          verbose: true  # More detailed output for debugging
         )
         UI.success("✅ Match certificates and profiles ready")
       rescue => e
@@ -205,7 +218,8 @@ platform :ios do
             shallow_clone: true,
             clone_branch_directly: true,
             force_for_new_devices: true,  # Allow regeneration when creating
-            skip_confirmation: true
+            skip_confirmation: true,
+            verbose: true
           )
           UI.success("✅ Match created new certificates and profiles")
         rescue => create_error
@@ -235,27 +249,9 @@ platform :ios do
         end
       end
       
-      # Step 5.5: Configure manual signing for Runner target only
-      UI.message("Configuring manual signing for Runner target...")
-      profile_name = "match AppStore #{ENV['BUNDLE_ID']}"
-      
-      # Configure ONLY the Runner target with manual signing
-      # This avoids affecting Pod targets which should stay automatic
-      update_code_signing_settings(
-        path: "Runner.xcodeproj",
-        use_automatic_signing: false,
-        team_id: ENV["TEAM_ID"],
-        targets: ["Runner"],  # ONLY Runner - not RunnerTests, not Pods
-        code_sign_identity: "Apple Distribution",
-        profile_name: profile_name,
-        bundle_identifier: ENV["BUNDLE_ID"]
-      )
-      
-      UI.success("✅ Manual signing configured for Runner target only")
-      
-      # Step 6: Build IPA with manual signing for Runner target
+      # Step 6: Build IPA using fastlane build_app (consistent for both local and CI/CD)
       build_type = ENV["CD"] ? "CI/CD" : "Local"
-      UI.message("Step 6: Building IPA for #{build_type} with Runner target manual signing...")
+      UI.message("Step 6: Building IPA for #{build_type} using fastlane build_app...")
       
       # Ensure output directories exist
       sh "mkdir -p ../../build/ios/ipa"
@@ -265,54 +261,38 @@ platform :ios do
       # Set environment variable to prevent Xcode scripts from interfering during build
       ENV["FASTLANE_BUILD"] = "true"
       
-      # Step 6a: Build Flutter app (skip code signing)
+      # Step 6a: Build Flutter app (with signing now available)
       UI.message("Building Flutter app for iOS...")
-      # Build without signing - manual signing configured for Runner target will be used during archive
-      # Note: --quiet reduces output but errors will still be shown
-      sh "cd .. && flutter build ios --release --no-codesign --build-number=#{new_build_number} --quiet"
+      sh "cd .. && flutter build ios --release --build-number=#{new_build_number}"
       
-      # Step 6b: Archive and export with manual signing
-      UI.message("Archiving and exporting with manual signing for Runner target...")
+      # Step 6b: Archive and sign with fastlane (using the pre-built Flutter app)
+      UI.message("Archiving and signing with fastlane...")
       
       
       begin
-        # Use fastlane's build_app to handle both archiving and export
-        # This avoids the workspace-wide signing issues with xcodebuild
-        UI.message("Building and archiving with fastlane build_app...")
+        # Archive manually without running build scripts again
+        UI.message("Creating archive manually...")
+        sh "xcodebuild", "-workspace", "../Runner.xcworkspace", "-scheme", "Runner", "-configuration", "Release", "-archivePath", "../../../build/ios/archive/Runner.xcarchive", "archive"
+        ENV.delete("FASTLANE_BUILD")
         
-        # Configure export options - use manual signing for archive and export
-        export_options = {
-          method: "app-store",
-          teamID: ENV["TEAM_ID"],
-          uploadBitcode: false,
-          uploadSymbols: true,
-          compileBitcode: false,
-          manageAppVersionAndBuildNumber: false,
-          signingStyle: "manual",
-          provisioningProfiles: {
-            ENV["BUNDLE_ID"] => "match AppStore #{ENV['BUNDLE_ID']}"
-          }
-        }
-        UI.message("Using manual signing for both archive and export with Match certificates")
+        # Always use app-store export method for TestFlight uploads
+        export_method = "app-store"
+        UI.message("Using app-store export method for TestFlight upload")
         
-        # Let build_app handle both archive and export
-        # Both use manual signing with Match certificates (Runner target only)
+        # Then export the archive
+        UI.message("Exporting IPA from archive...")
         build_app(
-          workspace: "Runner.xcworkspace",
-          scheme: "Runner",
-          configuration: "Release",
-          export_method: "app-store",
+          export_method: export_method,
           output_directory: "../../build/ios/ipa",
           output_name: "Runner.ipa",
+          skip_build_archive: true,
           archive_path: "../../build/ios/archive/Runner.xcarchive",
-          include_bitcode: false,
-          include_symbols: true,
-          export_options: export_options,
-          silent: true,  # Reduce verbose output during archiving
-          suppress_xcode_output: true  # Suppress detailed Xcode output
+          export_options: {
+            teamID: ENV["TEAM_ID"],
+            manageAppVersionAndBuildNumber: false,
+            uploadSymbols: true  # Keep symbols for crash reporting
+          }
         )
-        
-        ENV.delete("FASTLANE_BUILD")
       ensure
         # Clean up FASTLANE_BUILD flag after build
         ENV.delete("FASTLANE_BUILD")
@@ -364,7 +344,7 @@ platform :ios do
     UI.message("Cleaning up build artifacts...")
     
     # Revert environment injection to keep git clean
-    sh "SRCROOT=#{File.expand_path('..')} bash ../scripts/revert_env_injection.sh > /dev/null" rescue nil
+    sh "SRCROOT=#{File.expand_path('..')} bash ../scripts/revert_env_injection.sh" rescue nil
     
     # Clean up API key files from both potential locations
     [

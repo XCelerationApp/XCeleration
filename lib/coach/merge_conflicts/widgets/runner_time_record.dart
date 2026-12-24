@@ -1,33 +1,59 @@
 import 'package:flutter/material.dart';
 import '../../../core/utils/enums.dart';
 import '../controller/merge_conflicts_controller.dart';
-import 'package:xceleration/coach/merge_conflicts/utils/timing_data_converter.dart';
+import '../model/joined_record.dart';
+import '../model/chunk.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/color_utils.dart';
 import 'runner_info_widgets.dart';
 import 'runner_time_cells.dart';
 
 class RunnerTimeRecord extends StatelessWidget {
-  final UIRecord record;
+  final bool isExtraTimeRow;
+  final ValueChanged<String>? onTimeSubmitted;
+  final int? removableTimeIndex;
+  final int? removedTimeIndex = null;
 
   const RunnerTimeRecord({
     super.key,
-    required this.record,
+    this.isExtraTimeRow = false,
     required this.controller,
+    required this.joinedRecord,
+    required this.color,
     required this.chunk,
-    required this.chunkIndex,
+    required this.index,
+    required this.textEditingController,
+    this.isManualEntry = false,
+    this.assignedTime = '',
+    this.onManualEntry,
+    this.isRemovedTime = false,
+    this.onRemoveTime,
+    this.availableTimes,
+    this.removedTimeIndices,
+    this.onTimeSubmitted,
+    this.removableTimeIndex,
   });
 
   final MergeConflictsController controller;
-  final UIChunk chunk;
-  final int chunkIndex;
+  final JoinedRecord joinedRecord;
+  final Color color;
+  final Chunk chunk;
+  final int index;
+  final TextEditingController textEditingController;
+  final bool isManualEntry;
+  final String assignedTime;
+  final VoidCallback? onManualEntry;
+  // Extra time support
+  final bool isRemovedTime;
+  final void Function(int)? onRemoveTime;
+  final List<String>? availableTimes;
+  final Set<int>? removedTimeIndices;
 
   @override
   Widget build(BuildContext context) {
-    final raceRunner = record.runner;
-    final time = record.time;
-    final place = record.place;
-    final hasConflict = chunk.conflict.type != ConflictType.confirmRunner;
+    final runner = joinedRecord.runner;
+    final timeRecord = joinedRecord.timeRecord;
+    final hasConflict = chunk.resolve != null;
 
     final Color conflictColor =
         hasConflict ? AppColors.primaryColor : Colors.green;
@@ -60,13 +86,16 @@ class RunnerTimeRecord extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    if (place != null) ...[
-                      PlaceNumber(place: place, color: conflictColor),
+                    if (!isExtraTimeRow &&
+                        timeRecord.place != null &&
+                        index != -1) ...[
+                      PlaceNumber(
+                          place: timeRecord.place!, color: conflictColor),
                       const SizedBox(width: 10),
                     ],
                     Expanded(
                       child: RunnerInfo(
-                        raceRunner: raceRunner,
+                        runner: runner,
                         accentColor: conflictColor,
                       ),
                     ),
@@ -89,40 +118,22 @@ class RunnerTimeRecord extends StatelessWidget {
                     horizontal: 14), // Remove vertical padding
                 child: SizedBox.expand(
                   child: hasConflict
-                      ? (chunk.conflict.type == ConflictType.extraTime
-                          ? ExtraTimeCell(
-                              time: time,
-                              onRemoveExtraTime: () =>
-                                  chunk.onRemoveExtraTime(chunkIndex),
+                      ? (chunk.type == RecordType.missingTime
+                          ? MissingTimeCell(
+                              controller: textEditingController,
+                              isManualEntry: isManualEntry,
+                              assignedTime: assignedTime,
+                              onManualEntry: onManualEntry,
+                              onSubmitted: onTimeSubmitted,
                             )
-                          : Builder(
-                              builder: (context) {
-                                final shouldAutofocus =
-                                    chunk.lastInsertedIndex == chunkIndex;
-                                if (shouldAutofocus) {
-                                  // Clear the last inserted index after it's been used
-                                  chunk.lastInsertedIndex = null;
-                                }
-                                return MissingTimeCell(
-                                  controller: record.timeController,
-                                  time: time,
-                                  onSubmitted: (newValue) =>
-                                      chunk.onMissingTimeSubmitted(
-                                          context, chunkIndex, newValue),
-                                  onChanged: (newValue) =>
-                                      chunk.onMissingTimeChanged(
-                                          context, chunkIndex, newValue),
-                                  onAddTime:
-                                      chunk.shouldShowPlusButton(chunkIndex)
-                                          ? () => chunk.insertTimeAt(chunkIndex)
-                                          : null,
-                                  validationError:
-                                      chunk.validateTimeOrder(chunkIndex),
-                                  autofocus: shouldAutofocus,
-                                );
-                              },
+                          : ExtraTimeCell(
+                              assignedTime: assignedTime,
+                              removedTimeIndices: removedTimeIndices,
+                              removableTimeIndex: removableTimeIndex,
+                              onRemoveTime: onRemoveTime,
+                              isRemovedTime: isRemovedTime,
                             ))
-                      : ConfirmedRunnerTimeCell(time: time),
+                      : ConfirmedRunnerTimeCell(time: timeRecord.elapsedTime),
                 ),
               ),
             ),

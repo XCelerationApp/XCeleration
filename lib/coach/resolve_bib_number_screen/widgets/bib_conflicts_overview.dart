@@ -1,24 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:xceleration/core/utils/sheet_utils.dart';
-import 'package:xceleration/shared/models/database/master_race.dart';
-import 'package:xceleration/shared/models/database/race_runner.dart';
-import 'package:xceleration/shared/models/database/runner.dart';
-import 'package:xceleration/shared/models/database/team.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/typography.dart';
+import '../../race_screen/widgets/runner_record.dart';
 import '../screen/resolve_bib_number_screen.dart';
 import 'package:xceleration/core/utils/color_utils.dart';
 
 class BibConflictsOverview extends StatefulWidget {
-  final MasterRace masterRace;
-  final List<dynamic> raceRunners;
-  final Function(List<RaceRunner>) onResolved;
+  final List<RunnerRecord> records;
+  final Function(List<RunnerRecord>) onConflictSelected;
+  final int raceId;
 
   const BibConflictsOverview({
     super.key,
-    required this.masterRace,
-    required this.raceRunners,
-    required this.onResolved,
+    required this.records,
+    required this.onConflictSelected,
+    required this.raceId,
   });
 
   @override
@@ -26,94 +23,30 @@ class BibConflictsOverview extends StatefulWidget {
 }
 
 class _BibConflictsOverviewState extends State<BibConflictsOverview> {
-  late List<dynamic> _raceRunners;
-  List<RaceRunner>? _unknownRaceRunners;
-  List<RaceRunner>? _duplicateRaceRunners;
-  List<RaceRunner>? _errorRaceRunners;
+  late List<RunnerRecord> _records;
 
   @override
   void initState() {
     super.initState();
-    _raceRunners = widget.raceRunners;
-
-    _getErrorRaceRunners();
-  }
-
-  Future<void> _getErrorRaceRunners() async {
-    try {
-      final unknownRunners = <RaceRunner>[];
-      final duplicateRunners = <RaceRunner>[];
-
-      // Collect runners for bib numbers that need resolution
-      for (final item in _raceRunners) {
-        if (item is int) {
-          // Create a placeholder runner for display purposes
-          final placeholderRunner = RaceRunner(
-            raceId: widget.masterRace.raceId,
-            runner: Runner(bibNumber: item.toString()),
-            team: Team(),
-          );
-          unknownRunners.add(placeholderRunner);
-        }
-      }
-
-      // Find duplicate bibs within the resolved runners
-      final seenBibs = <String>{};
-      for (final item in _raceRunners) {
-        if (item is RaceRunner) {
-          final bibNumber = item.runner.bibNumber!;
-          if (seenBibs.contains(bibNumber)) {
-            duplicateRunners.add(item);
-          } else {
-            seenBibs.add(bibNumber);
-          }
-        }
-      }
-
-      if (mounted) {
-        setState(() {
-          _unknownRaceRunners = unknownRunners;
-          _duplicateRaceRunners = duplicateRunners;
-          _errorRaceRunners = [...unknownRunners, ...duplicateRunners];
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _unknownRaceRunners = [];
-          _duplicateRaceRunners = [];
-          _errorRaceRunners = [];
-        });
-      }
-    }
+    _records = widget.records;
   }
 
   @override
   void didUpdateWidget(BibConflictsOverview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.raceRunners != oldWidget.raceRunners) {
+    if (widget.records != oldWidget.records) {
       setState(() {
-        _raceRunners = widget.raceRunners;
+        _records = widget.records;
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_unknownRaceRunners == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    final errorRaceRunners = _errorRaceRunners!;
+    final errorRecords =
+        _records.where((record) => record.error != null).toList();
 
-    if (errorRaceRunners.isEmpty) {
-      // All conflicts resolved - call onResolved callback and close the sheet
-      final resolvedRunners = _raceRunners.whereType<RaceRunner>().toList();
-
-      // Use addPostFrameCallback to ensure the widget tree is updated before calling the callback
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        widget.onResolved(resolvedRunners);
-      });
-
+    if (errorRecords.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -159,7 +92,7 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${errorRaceRunners.length} Unfound Bib Numbers',
+                '${errorRecords.length} Unfound Bib Numbers',
                 style: AppTypography.headerSemibold.copyWith(
                   color: AppColors.darkColor,
                 ),
@@ -180,10 +113,10 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
           margin: const EdgeInsets.symmetric(horizontal: 16),
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            itemCount: errorRaceRunners.length,
+            itemCount: errorRecords.length,
             separatorBuilder: (context, index) => const SizedBox(height: 12),
             itemBuilder: (context, index) =>
-                _buildConflictTile(context, errorRaceRunners[index], index),
+                _buildConflictTile(context, errorRecords[index], index),
           ),
         ),
       ],
@@ -191,7 +124,7 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
   }
 
   Widget _buildConflictTile(
-      BuildContext context, RaceRunner raceRunner, int index) {
+      BuildContext context, RunnerRecord record, int index) {
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(
@@ -203,42 +136,24 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
       ),
       child: InkWell(
         onTap: () async {
-          final updatedRaceRunner = await sheet(
+          final updatedRecord = await sheet(
             context: context,
-            title: 'Resolve Bib #${raceRunner.runner.bibNumber} Conflict',
+            title: 'Resolve Bib #${record.bib} Conflict',
             body: ResolveBibNumberScreen(
-              raceRunner: raceRunner,
-              raceId: widget.masterRace.raceId,
-              raceRunners: _raceRunners.whereType<RaceRunner>().toList(),
+              record: record,
+              raceId: widget.raceId,
+              records: _records,
               onComplete: (record) => Navigator.pop(context, record),
             ),
           );
 
-          if (updatedRaceRunner != null) {
+          if (updatedRecord != null) {
             setState(() {
-              // Handle both unknown bib conflicts (integers) and duplicate bib conflicts (RaceRunner objects)
-              int index = -1;
-
-              if (_duplicateRaceRunners!.contains(raceRunner)) {
-                // This is a duplicate bib conflict - find the RaceRunner object in the list
-                // For duplicates, find any RaceRunner with the same bib number (since we're replacing the entire duplicate)
-                // Note: This finds the first RaceRunner with this bib number - there may be multiple duplicates
-                index = _raceRunners.indexWhere((r) =>
-                    r is RaceRunner &&
-                    r.runner.bibNumber == raceRunner.runner.bibNumber);
-              } else {
-                // This is an unknown bib conflict - find the integer in the list
-                final conflictBib =
-                    int.tryParse(raceRunner.runner.bibNumber!) ??
-                        raceRunner.runner.bibNumber;
-                index = _raceRunners.indexWhere((r) => r == conflictBib);
-              }
-
-              if (index != -1) {
-                _raceRunners[index] = updatedRaceRunner;
-                _getErrorRaceRunners();
-              } else {}
+              record = updatedRecord;
             });
+            if (_records.every((r) => r.error == null)) {
+              widget.onConflictSelected(_records);
+            }
           }
         },
         borderRadius: BorderRadius.circular(12),
@@ -247,7 +162,7 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
           child: Row(
             children: [
               Hero(
-                tag: 'bib-${raceRunner.runner.bibNumber}',
+                tag: 'bib-${record.bib}',
                 child: Container(
                   width: 46,
                   height: 46,
@@ -265,7 +180,7 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
                   ),
                   child: Center(
                     child: Text(
-                      '#${raceRunner.runner.bibNumber}',
+                      '#${record.bib}',
                       style: TextStyle(
                         color: AppColors.primaryColor,
                         fontWeight: FontWeight.bold,
@@ -281,9 +196,7 @@ class _BibConflictsOverviewState extends State<BibConflictsOverview> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _duplicateRaceRunners!.contains(raceRunner)
-                          ? 'Duplicate Bib Number'
-                          : 'Bib number not found',
+                      record.error ?? 'Bib number not found',
                       style: AppTypography.bodyRegular.copyWith(
                         letterSpacing: 0.1,
                       ),

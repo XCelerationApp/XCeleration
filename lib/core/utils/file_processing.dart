@@ -3,12 +3,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:xceleration/core/components/dialog_utils.dart';
 import 'package:xceleration/core/utils/logger.dart';
+import 'package:xceleration/coach/race_screen/widgets/runner_record.dart';
 import 'google_drive_service.dart';
 import 'file_utils.dart';
 
 /// Process a spreadsheet for runner data, either from local storage or Google Drive
 /// Uses the modern GoogleDriveService with drive.file scope for Google Drive operations
-Future<List<Map<String, dynamic>>> processSpreadsheet(BuildContext context,
+Future<List<RunnerRecord>> processSpreadsheet(
+    int raceId, bool isTeam, BuildContext context,
     {bool useGoogleDrive = false}) async {
   File? selectedFile;
   final navigatorContext = Navigator.of(context, rootNavigator: true).context;
@@ -30,12 +32,12 @@ Future<List<Map<String, dynamic>>> processSpreadsheet(BuildContext context,
     }
 
     Logger.d('File selected: ${selectedFile.path}');
-    List<Map<String, dynamic>>? result;
+    List<RunnerRecord>? result;
     if (!context.mounted) context = navigatorContext;
     // Process the spreadsheet with loading dialog if context is mounted
     if (context.mounted) {
-      result = await DialogUtils.executeWithLoadingDialog<
-          List<Map<String, dynamic>>>(context, operation: () async {
+      result = await DialogUtils.executeWithLoadingDialog<List<RunnerRecord>>(
+          context, operation: () async {
         final parsedData = await FileUtils.parseSpreadsheetFile(selectedFile!);
 
         // Check if we got valid data
@@ -50,7 +52,7 @@ Future<List<Map<String, dynamic>>> processSpreadsheet(BuildContext context,
           return [];
         }
 
-        return _processSpreadsheetData(parsedData);
+        return _processSpreadsheetData(parsedData, raceId, isTeam);
       }, loadingMessage: 'Processing spreadsheet...');
     } else {
       // If context is not mounted, process without loading dialog
@@ -65,7 +67,7 @@ Future<List<Map<String, dynamic>>> processSpreadsheet(BuildContext context,
         return [];
       }
 
-      result = _processSpreadsheetData(parsedData);
+      result = _processSpreadsheetData(parsedData, raceId, isTeam);
       Logger.d('Result: $result');
     }
 
@@ -77,7 +79,7 @@ Future<List<Map<String, dynamic>>> processSpreadsheet(BuildContext context,
     // Return the result or empty list if null
     return result;
   } catch (e) {
-    Logger.e('Error processing spreadsheet: $e');
+    Logger.d('Error processing spreadsheet: $e');
     if (!context.mounted) context = navigatorContext;
     if (context.mounted) {
       DialogUtils.showErrorDialog(context,
@@ -88,87 +90,76 @@ Future<List<Map<String, dynamic>>> processSpreadsheet(BuildContext context,
   }
 }
 
-/// Process the spreadsheet data to get the runner data
-List<Map<String, dynamic>> _processSpreadsheetData(List<List<dynamic>> data) {
-  final List<Map<String, dynamic>> runnerData = [];
+/// Convert spreadsheet data to runner records
+List<RunnerRecord> _processSpreadsheetData(
+    List<List<dynamic>> data, int raceId, bool isTeam) {
+  final List<RunnerRecord> runnerData = [];
 
-  // Remove empty cells (commas) and ignore empty lines entirely
-  List<String> sanitizeRow(List<dynamic> row) {
-    return row
-        .map((cell) => (cell?.toString() ?? '').replaceAll('"', '').trim())
-        .where((cell) => cell.isNotEmpty)
-        .toList();
-  }
+  // Skip header row
+  for (int i = 1; i < data.length; i++) {
+    final row = data[i];
 
-  // Determine if the first row is a header (all text, no digits)
-  bool isHeaderRow(List<dynamic> row) {
-    final cleaned = sanitizeRow(row);
-    // Consider a cell as "text" if it contains no digits
-    bool cellIsText(dynamic cell) {
-      final str = cell?.toString() ?? '';
-      return str.isNotEmpty && !RegExp(r'\d').hasMatch(str);
-    }
-
-    // Header row if all first 3 cells are text and not empty
-    return cleaned.length >= 3 &&
-        cellIsText(cleaned[0]) &&
-        cellIsText(cleaned[1]) &&
-        cellIsText(cleaned[2]);
-  }
-
-  int startIdx = 0;
-  if (data.isNotEmpty && isHeaderRow(data[0])) {
-    startIdx = 1;
-  }
-
-  for (int i = startIdx; i < data.length; i++) {
-    final originalRow = data[i];
-    final row = sanitizeRow(originalRow);
-
-    // Skip empty lines after sanitization
-    if (row.isEmpty) {
-      continue;
-    }
-
-    // Ensure the row contains at least [name, grade, bib]
-    if (row.length >= 3) {
+    // Ensure the row is not empty and contains the required columns
+    if (row.isNotEmpty && row.length >= 4) {
       // Parse the row data
-      final String name = row[0];
-
+      String name = row[0]?.toString() ?? '';
       // Handle grade which may be an int, double, or string
       int grade = 0;
-      final String rawGradeStr = row[1];
-      final num? rawGradeNum = num.tryParse(rawGradeStr);
-      if (rawGradeNum != null) {
-        grade = rawGradeNum.round();
+      final dynamic rawGrade = row[1];
+      if (rawGrade is num) {
+        grade = rawGrade.round();
       } else {
-        grade = int.tryParse(rawGradeStr) ??
-            (double.tryParse(rawGradeStr)?.round() ?? 0);
+        grade = int.tryParse(rawGrade?.toString().trim() ?? '') ??
+            (double.tryParse(rawGrade?.toString().trim() ?? '')?.round() ?? 0);
       }
 
-      // Handle bib number which may come back with a trailing decimal (e.g. 1.0)
-      String bibNumber = row[2];
-      if (bibNumber.contains('.') && double.tryParse(bibNumber) != null) {
-        bibNumber = double.parse(bibNumber).toInt().toString();
+      String school = row[2]?.toString().trim() ?? '';
+
+      // Handle bib number which may come back as a numeric type with a trailing decimal (e.g. 1.0)
+      String bibNumber;
+      final dynamic rawBib = row[3];
+      if (rawBib is num) {
+        bibNumber = rawBib.toInt().toString();
+      } else {
+        bibNumber = rawBib?.toString().trim().replaceAll('"', '') ?? '';
+        // If bibNumber still contains a decimal point like '1.0', strip it
+        if (bibNumber.contains('.') && double.tryParse(bibNumber) != null) {
+          bibNumber = double.parse(bibNumber).toInt().toString();
+        }
       }
 
-      final int bibNumberInt = int.tryParse(bibNumber) ?? -1;
+      int bibNumberInt = int.tryParse(bibNumber) ?? -1;
 
       // Validate the parsed data
       if (name.isNotEmpty &&
           grade > 0 &&
+          school.isNotEmpty &&
           bibNumber.isNotEmpty &&
           bibNumberInt >= 0) {
-        runnerData.add({
-          'name': name,
-          'grade': grade,
-          'bib': bibNumber,
-        });
+        if (isTeam) {
+          runnerData.add(RunnerRecord(
+            name: name,
+            school: school,
+            grade: grade,
+            bib: bibNumber,
+            runnerId: -1,
+            raceId: raceId,
+          ));
+        } else {
+          runnerData.add(RunnerRecord(
+            name: name,
+            school: school,
+            grade: grade,
+            bib: bibNumber,
+            runnerId: -1,
+            raceId: raceId,
+          ));
+        }
       } else {
-        Logger.d('Invalid data in row (after sanitize): $row');
+        Logger.d('Invalid data in row: $row');
       }
-    } else {
-      Logger.d('Incomplete row (after sanitize): $row');
+    } else if (row.isNotEmpty) {
+      Logger.d('Incomplete row: $row');
     }
   }
 

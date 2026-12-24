@@ -9,9 +9,10 @@ import '../../flows/widgets/flow_indicator.dart';
 import '../PreRaceFlow/controller/pre_race_controller.dart';
 import '../PostRaceFlow/controller/post_race_controller.dart';
 import 'dart:async';
+import '../../../core/utils/database_helper.dart';
 import '../../../coach/race_screen/controller/race_screen_controller.dart';
 import '../../../core/services/event_bus.dart';
-import '../../../shared/models/database/race.dart';
+import '../../../shared/models/race.dart';
 
 /// Controller class for handling all flow-related operations
 class MasterFlowController {
@@ -20,18 +21,26 @@ class MasterFlowController {
   late PostRaceController postRaceController;
 
   MasterFlowController({required this.raceController}) {
-    preRaceController =
-        PreRaceController(masterRace: raceController.masterRace);
-    postRaceController =
-        PostRaceController(masterRace: raceController.masterRace);
+    preRaceController = PreRaceController(raceId: raceController.raceId);
+    postRaceController = PostRaceController(raceId: raceController.raceId);
   }
 
   /// Continue the race flow based on the current state
   Future<void> continueRaceFlow(BuildContext context) async {
+    if (raceController.race == null) {
+      // If race is null, try to load it
+      raceController.race =
+          await DatabaseHelper.instance.getRaceById(raceController.raceId);
+      if (raceController.race == null) {
+        Logger.d('Error: Race not found');
+        return;
+      }
+    }
+
     // Check if context is still mounted after async operation
     if (!context.mounted) return;
 
-    switch (raceController.flowState) {
+    switch (raceController.race!.flowState) {
       case Race.FLOW_PRE_RACE:
         await _preRaceFlow(context);
         break;
@@ -42,18 +51,21 @@ class MasterFlowController {
   }
 
   /// Update the race flow state
-  Future<void> updateRaceFlowState(
-      BuildContext context, String newState) async {
-    await raceController.updateRaceFlowState(context, newState);
+  Future<void> updateRaceFlowState(String newState) async {
+    await DatabaseHelper.instance
+        .updateRaceFlowState(raceController.raceId, newState);
+    if (raceController.race != null) {
+      raceController.race = raceController.race!.copyWith(flowState: newState);
+    }
 
     Logger.d(
-        'MasterFlowController: Flow state changed to $newState for race: ${raceController.masterRace.raceId}');
+        'MasterFlowController: Flow state changed to $newState for race: ${raceController.raceId}');
 
     // Fire event (for components that use the event bus)
     EventBus.instance.fire(EventTypes.raceFlowStateChanged, {
-      'raceId': raceController.masterRace.raceId,
+      'raceId': raceController.raceId,
       'newState': newState,
-      'race': await raceController.masterRace.race,
+      'race': raceController.race,
     });
   }
 
@@ -97,10 +109,8 @@ class MasterFlowController {
     // If not completed, just return
     if (!completed) return false;
 
-    if (!context.mounted) return false;
-
     // Mark as pre-race-completed instead of moving directly to post-race
-    await updateRaceFlowState(context, Race.FLOW_PRE_RACE_COMPLETED);
+    await updateRaceFlowState(Race.FLOW_PRE_RACE_COMPLETED);
 
     // Return to race screen without starting the next flow automatically
     return true;
@@ -121,10 +131,8 @@ class MasterFlowController {
     // If not completed, just return
     if (!completed) return false;
 
-    if (!context.mounted) return false;
-
     // Set the race state directly to finished after post-race flow completes
-    await updateRaceFlowState(context, Race.FLOW_FINISHED);
+    await updateRaceFlowState(Race.FLOW_FINISHED);
 
     // Add a short delay to let the UI settle
     await Future.delayed(const Duration(milliseconds: 500));

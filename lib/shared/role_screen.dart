@@ -4,9 +4,25 @@ import '../assistant/race_timer/screen/timing_screen.dart';
 import '../assistant/bib_number_recorder/screen/bib_number_screen.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/typography.dart';
-import '../core/components/page_route_animations.dart';
-import '../core/services/auth_service.dart';
-import 'screens/sign_in_screen.dart';
+
+class CustomPageRoute extends PageRouteBuilder {
+  final Widget child;
+
+  CustomPageRoute({required this.child})
+      : super(
+          transitionDuration: const Duration(milliseconds: 600),
+          pageBuilder: (context, animation, secondaryAnimation) => child,
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            const curve = Curves.easeInOut;
+            var fadeAnimation = animation.drive(CurveTween(curve: curve));
+
+            return FadeTransition(
+              opacity: fadeAnimation,
+              child: child,
+            );
+          },
+        );
+}
 
 Widget buildRoleButton({
   required String text,
@@ -68,15 +84,9 @@ class RoleScreen extends StatelessWidget {
               SizedBox(height: 40),
               buildRoleButton(
                 text: 'Coach',
-                onPressed: () async {
-                  if (!AuthService.instance.isSignedIn) {
-                    Navigator.of(context).push(
-                      InitialPageRouteAnimation(child: const SignInScreen()),
-                    );
-                    return;
-                  }
+                onPressed: () {
                   Navigator.of(context).push(
-                    InitialPageRouteAnimation(child: const RacesScreen()),
+                    CustomPageRoute(child: const RacesScreen()),
                   );
                 },
               ),
@@ -85,24 +95,7 @@ class RoleScreen extends StatelessWidget {
                 text: 'Assistant',
                 onPressed: () {
                   Navigator.of(context).push(
-                    InitialPageRouteAnimation(
-                        child: const AssistantRoleScreen()),
-                  );
-                },
-              ),
-              SizedBox(height: 15),
-              buildRoleButton(
-                text: 'Spectator',
-                onPressed: () async {
-                  if (!AuthService.instance.isSignedIn) {
-                    Navigator.of(context).push(
-                      InitialPageRouteAnimation(child: const SignInScreen()),
-                    );
-                    return;
-                  }
-                  Navigator.of(context).push(
-                    InitialPageRouteAnimation(
-                        child: const RacesScreen(canEdit: false)),
+                    CustomPageRoute(child: const AssistantRoleScreen()),
                   );
                 },
               ),
@@ -153,7 +146,7 @@ class AssistantRoleScreen extends StatelessWidget {
                     text: 'Timer',
                     onPressed: () {
                       Navigator.of(context).push(
-                        InitialPageRouteAnimation(child: const TimingScreen()),
+                        CustomPageRoute(child: const TimingScreen()),
                       );
                     },
                   ),
@@ -162,8 +155,7 @@ class AssistantRoleScreen extends StatelessWidget {
                     text: 'Recorder',
                     onPressed: () {
                       Navigator.of(context).push(
-                        InitialPageRouteAnimation(
-                            child: const BibNumberScreen()),
+                        CustomPageRoute(child: const BibNumberScreen()),
                       );
                     },
                   ),

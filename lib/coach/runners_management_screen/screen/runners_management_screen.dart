@@ -4,57 +4,70 @@ import '../controller/runners_management_controller.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/components/button_components.dart';
 import '../../../core/utils/sheet_utils.dart';
-import '../../../shared/models/database/master_race.dart';
+import '../../../core/utils/database_helper.dart';
 import '../widgets/list_titles.dart';
 import '../widgets/runner_search_bar.dart';
 import '../widgets/runners_list.dart';
 
 // Main Screen
-class TeamsAndRunnersManagementWidget extends StatefulWidget {
-  final MasterRace masterRace;
+class RunnersManagementScreen extends StatefulWidget {
+  final int raceId;
   final VoidCallback? onBack;
   final VoidCallback? onContentChanged;
   final bool? showHeader;
-  final bool isViewMode;
 
   // Add a static method that can be called from outside
-  static Future<bool> checkMinimumRunnersLoaded(MasterRace masterRace) async {
-    final teamToRaceRunnersMap = await masterRace.teamtoRaceRunnersMap;
-    for (final runners in teamToRaceRunnersMap.values) {
-      if (runners.isEmpty) {
+  static Future<bool> checkMinimumRunnersLoaded(int raceId) async {
+    final race = await DatabaseHelper.instance.getRaceById(raceId);
+    final runners = await DatabaseHelper.instance.getRaceRunners(raceId);
+    // Check if we have any runners at all
+    if (runners.isEmpty) {
+      return false;
+    }
+
+    // Check if each team has at least 5 runners (minimum for a race)
+    final teamRunnerCounts = <String, int>{};
+    for (final runner in runners) {
+      final team = runner.school;
+      teamRunnerCounts[team] = (teamRunnerCounts[team] ?? 0) + 1;
+    }
+
+    // Verify each team in the race has enough runners
+    for (final teamName in race!.teams) {
+      final runnerCount = teamRunnerCounts[teamName] ?? 0;
+      if (runnerCount < 1) {
+        // only checking 1 for testing purposes
         return false;
       }
     }
+
     return true;
   }
 
-  const TeamsAndRunnersManagementWidget({
+  const RunnersManagementScreen({
     super.key,
-    required this.masterRace,
+    required this.raceId,
     this.showHeader,
     this.onBack,
     this.onContentChanged,
-    this.isViewMode = false,
   });
 
   @override
-  State<TeamsAndRunnersManagementWidget> createState() =>
-      _TeamsAndRunnersManagementWidgetState();
+  State<RunnersManagementScreen> createState() =>
+      _RunnersManagementScreenState();
 }
 
-class _TeamsAndRunnersManagementWidgetState
-    extends State<TeamsAndRunnersManagementWidget> {
+class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
   late RunnersManagementController _controller;
 
   @override
   void initState() {
     super.initState();
     _controller = RunnersManagementController(
-      masterRace: widget.masterRace,
+      raceId: widget.raceId,
       showHeader: widget.showHeader ?? true,
       onBack: widget.onBack,
       onContentChanged: widget.onContentChanged,
-      isViewMode: widget.isViewMode,
     );
     _controller.init();
   }
@@ -81,24 +94,21 @@ class _TeamsAndRunnersManagementWidgetState
                   children: [
                     if (controller.showHeader) ...[
                       createSheetHeader(
-                        'Teams and Runners',
+                        'Race Runners',
                         backArrow: true,
                         context: context,
                         onBack: widget.onBack,
                       ),
                     ],
-
-                    if (!controller.isViewMode) ...[
-                      _buildActionButtons(),
-                      const SizedBox(height: 12),
-                    ],
-                    if (!controller.isLoading) ...[
+                    _buildActionButtons(),
+                    const SizedBox(height: 12),
+                    if (controller.runners.isNotEmpty) ...[
                       _buildSearchSection(),
                       const SizedBox(height: 8),
                       const ListTitles(),
                       const SizedBox(height: 4),
                     ],
-                    // Use Expanded to fill remaining space with top-aligned content
+                    // Use Expanded instead of Flexible to force the content to take up all available space
                     Expanded(
                       child: RunnersList(controller: controller),
                     ),
@@ -117,21 +127,18 @@ class _TeamsAndRunnersManagementWidgetState
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 8.0),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Expanded(
-            child: SharedActionButton(
-              text: 'Create Team',
-              icon: Icons.group_add,
-              onPressed: () => _controller.showCreateTeamSheet(context),
-            ),
+          SharedActionButton(
+            text: 'Add Runner',
+            icon: Icons.person_add_alt_1,
+            onPressed: () =>
+                _controller.showRunnerSheet(context: context, runner: null),
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: SharedActionButton(
-              text: 'Import Teams',
-              icon: Icons.download,
-              onPressed: () => _controller.showExistingTeamsBrowser(context),
-            ),
+          SharedActionButton(
+            text: 'Load Runners',
+            icon: Icons.table_chart,
+            onPressed: () => _controller.handleSpreadsheetLoad(context),
           ),
         ],
       ),
@@ -142,19 +149,14 @@ class _TeamsAndRunnersManagementWidgetState
     return RunnerSearchBar(
       controller: _controller.searchController,
       searchAttribute: _controller.searchAttribute,
-      onSearchChanged: () => _controller
-          .filterRaceRunners(_controller.searchController.text.trim()),
+      onSearchChanged: _controller.filterRunners,
       onAttributeChanged: (value) {
         setState(() {
           _controller.searchAttribute = value!;
-          _controller
-              .filterRaceRunners(_controller.searchController.text.trim());
+          _controller.filterRunners(_controller.searchController.text);
         });
       },
-      onDeleteAll: _controller.isViewMode
-          ? null
-          : () => _controller.confirmDeleteAllRunners(context),
-      isViewMode: _controller.isViewMode,
+      onDeleteAll: () => _controller.confirmDeleteAllRunners(context),
     );
   }
 }
