@@ -210,6 +210,23 @@ testWidgets('shows error widget when hasError is true', (tester) async {
 
 ---
 
+## Running Tests
+
+Always use the custom runner — output fits in a single Bash tool read:
+
+```sh
+python3 scripts/test_runner.py                        # all tests
+python3 scripts/test_runner.py path/to/test.dart     # single file
+python3 scripts/test_runner.py test/unit/            # whole folder
+python3 scripts/test_runner.py -v [targets...]       # verbose: full stack traces, no line truncation
+```
+
+Do NOT run `flutter test` directly — its raw output exceeds the Bash tool's readable limit.
+
+Use `-v` when the default output truncates the error and more context is needed.
+
+---
+
 ## Checklist
 
 - [ ] Test file mirrors `lib/` path under `test/unit/`, `test/widget/`, or `test/integration/`
@@ -217,4 +234,4 @@ testWidgets('shows error widget when hasError is true', (tester) async {
 - [ ] Controller tests assert on `isLoading`, `hasError`, and state after each action
 - [ ] Service tests assert on `Result<T>` — never on thrown exceptions
 - [ ] No test touches a real database, network, or platform API
-- [ ] `flutter test` passes
+- [ ] `python3 scripts/test_runner.py` passes

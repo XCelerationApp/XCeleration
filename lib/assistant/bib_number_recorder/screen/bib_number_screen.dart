@@ -1,19 +1,24 @@
 import 'package:flutter/material.dart';
+import '../../../core/components/dialog_utils.dart';
 import '../../../core/services/tutorial_manager.dart';
 import '../../../core/utils/enums.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/sheet_utils.dart';
 import '../../../shared/role_bar/models/role_enums.dart';
 import '../../../shared/role_bar/role_bar.dart';
 import '../controller/bib_number_controller.dart';
 import '../widget/bib_list_widget.dart';
 import '../widget/race_controls_widget.dart';
 import '../widget/keyboard_accessory_bar.dart';
+import '../widget/runners_loaded_sheet.dart';
 import '../../shared/widgets/race_header_widget.dart';
 import '../../../core/components/race_components.dart' as core;
 import '../../../core/components/coach_mark.dart';
 
 class BibNumberScreen extends StatefulWidget {
-  const BibNumberScreen({super.key});
+  const BibNumberScreen({super.key, required this.controller});
+
+  final BibNumberController controller;
 
   @override
   State<BibNumberScreen> createState() => _BibNumberScreenState();
@@ -25,13 +30,98 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
   @override
   void initState() {
     super.initState();
-    _controller = BibNumberController(
-      context: context,
-    );
+    _controller = widget.controller;
+    _controller.addListener(_onControllerChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      RoleBar.showInstructionsSheet(context, Role.bibRecorder).then((_) {
+        if (mounted) _controller.setupTutorials();
+      });
+    });
+  }
+
+  void _onControllerChanged() {
+    if (_controller.runnersJustLoaded) {
+      _controller.clearRunnersJustLoaded();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        sheet(
+          context: context,
+          title: 'Loaded Runners',
+          body: RunnersLoadedSheet(runners: _controller.runners),
+        );
+      });
+    }
+  }
+
+  Future<void> _onShareBibNumbers() async {
+    for (var node in _controller.focusNodes) {
+      node.unfocus();
+      node.canRequestFocus = false;
+    }
+
+    final result = await _controller.prepareShareData();
+    if (!mounted) return;
+
+    switch (result) {
+      case ShareDataDemoRace():
+        DialogUtils.showMessageDialog(
+          context,
+          title: 'Demo Race',
+          message:
+              'The demo race is for practice only and cannot be shared. Please load a real race from your coach to share results.',
+        );
+        _controller.restoreFocusability();
+      case ShareDataHasDuplicates(:final duplicates, :final hasUnknown, :final encodedData):
+        final okDupes = await DialogUtils.showConfirmationDialog(
+          context,
+          title: 'Duplicate Bib Numbers',
+          content:
+              'There are duplicate bib numbers in the list: ${duplicates.join(', ')}. Do you want to continue?',
+        );
+        if (!mounted) return;
+        if (!okDupes) {
+          _controller.restoreFocusability();
+          return;
+        }
+        if (hasUnknown) {
+          final okUnknown = await DialogUtils.showConfirmationDialog(
+            context,
+            title: 'Unknown Bib Numbers',
+            content:
+                'There are bib numbers in the list that do not match any runners in the database. Do you want to continue?',
+          );
+          if (!mounted) return;
+          if (!okUnknown) {
+            _controller.restoreFocusability();
+            return;
+          }
+        }
+        _controller.showShareBibNumbersSheet(context, encodedData);
+        _controller.restoreFocusability();
+      case ShareDataHasUnknown(:final encodedData):
+        final ok = await DialogUtils.showConfirmationDialog(
+          context,
+          title: 'Unknown Bib Numbers',
+          content:
+              'There are bib numbers in the list that do not match any runners in the database. Do you want to continue?',
+        );
+        if (!mounted) return;
+        if (!ok) {
+          _controller.restoreFocusability();
+          return;
+        }
+        _controller.showShareBibNumbersSheet(context, encodedData);
+        _controller.restoreFocusability();
+      case ShareDataReady(:final encodedData):
+        _controller.showShareBibNumbersSheet(context, encodedData);
+        _controller.restoreFocusability();
+    }
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     super.dispose();
   }
@@ -90,7 +180,10 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
                         const SizedBox(height: 8),
                         _buildRaceStatusWidget(),
                         const SizedBox(height: 16),
-                        RaceControlsWidget(controller: _controller),
+                        RaceControlsWidget(
+                          controller: _controller,
+                          onShare: _onShareBibNumbers,
+                        ),
                         const SizedBox(height: 8),
                       ])),
 

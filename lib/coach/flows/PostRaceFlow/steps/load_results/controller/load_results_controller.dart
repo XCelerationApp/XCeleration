@@ -30,17 +30,18 @@ class LoadResultsController with ChangeNotifier {
   List<RaceResult> results = [];
   List<TimingChunk>? timingChunks;
   List<dynamic>? raceRunners;
-  late final DevicesManager devices;
+  final DevicesManager devices;
+
+  final Future<String> Function(MasterRace) _encodeBibData;
 
   LoadResultsController({
     required this.masterRace,
-  }) {
-    devices = DeviceConnectionService.createDevices(
-      DeviceName.coach,
-      DeviceType.browserDevice,
-    );
+    required this.devices,
+    Future<String> Function(MasterRace)? encodeBibData,
+  }) : _encodeBibData =
+            encodeBibData ?? BibEncodeUtils.getEncodedRunnersBibData;
 
-    // Load any existing results
+  void initialize() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       loadResults();
     });
@@ -71,7 +72,7 @@ class LoadResultsController with ChangeNotifier {
   Future<void> resetDevices() async {
     devices.reset();
     // Re-encode and assign runner data after reset
-    final encoded = await BibEncodeUtils.getEncodedRunnersBibData(masterRace);
+    final encoded = await _encodeBibData(masterRace);
     devices.bibRecorder?.data = encoded;
     Logger.d('POST-RESET: Encoded runners data length: ${encoded.length}');
     resultsLoaded = false;
