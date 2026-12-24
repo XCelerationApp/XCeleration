@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../core/components/dialog_utils.dart';
+import 'dialog_utils.dart';
 import 'google_sheets_utils.dart';
 
 class ShareUtils {
@@ -21,7 +21,6 @@ class ShareUtils {
         final uri = Uri.parse(url);
         if (await canLaunchUrl(uri)) {
           await launchUrl(uri);
-          if (!context.mounted) return null;
           DialogUtils.showSuccessDialog(
             context, 
             message: 'Results exported to Google Sheets successfully'
@@ -29,7 +28,6 @@ class ShareUtils {
           return url;
         }
       }
-      if (!context.mounted) return null;
       DialogUtils.showErrorDialog(
         context,
         message: 'Failed to export to Google Sheets. Please try again.'
@@ -56,7 +54,6 @@ class ShareUtils {
         await Share.share(text);
       }
     } catch (e) {
-      if (!context.mounted) return;
       DialogUtils.showErrorDialog(context, message: 'Failed to share text: $e');
     }
   }

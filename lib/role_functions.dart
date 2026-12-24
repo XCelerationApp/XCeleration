@@ -1,0 +1,169 @@
+import 'package:flutter/material.dart';
+import '../screens/races_screen.dart';
+import '../screens/timing_screen.dart';
+import '../screens/bib_number_screen.dart';
+import '../utils/app_colors.dart';
+import 'utils/sheet_utils.dart';
+
+class RoleOption {
+  final String value;
+  final String title;
+  final String description;
+  final IconData icon;
+  final Widget screen;
+
+  const RoleOption({
+    required this.value,
+    required this.title,
+    required this.description,
+    required this.icon,
+    required this.screen,
+  });
+}
+
+final List<RoleOption> roleOptions = [
+  RoleOption(
+    value: 'coach',
+    title: 'Coach',
+    description: 'Manage races',
+    icon: Icons.person_outlined,
+    screen: const RacesScreen(),
+  ),
+  RoleOption(
+    value: 'timer',
+    title: 'Timer',
+    description: 'Time a race',
+    icon: Icons.timer,
+    screen: const TimingScreen(),
+  ),
+  RoleOption(
+    value: 'bib recorder',
+    title: 'Bib Recorder',
+    description: 'Record bib numbers',
+    icon: Icons.numbers,
+    screen: const BibNumberScreen(),
+  ),
+];
+
+Widget _buildRoleTitle(RoleOption role, String currentRole) {
+  return Row(
+    children: [
+      Icon(role.icon, size: 56, color: role.value == currentRole
+                  ? AppColors.selectedRoleTextColor
+                  : AppColors.unselectedRoleTextColor),
+      SizedBox(width: 8),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            role.title,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+              color: role.value == currentRole
+                  ? AppColors.selectedRoleTextColor
+                  : AppColors.unselectedRoleTextColor,
+            ),
+          ),
+          Text(
+            role.description,
+            style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w400,
+                color: role.value == currentRole
+                    ? AppColors.selectedRoleTextColor
+                    : AppColors.unselectedRoleTextColor),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+Widget _buildRoleListTile(BuildContext context, RoleOption role, String currentRole) {
+  return Padding(
+    padding: const EdgeInsets.only(top: 8.0),
+    child: RadioListTile<String>(
+      value: role.value,
+      groupValue: currentRole,
+      onChanged: (value) {
+        Navigator.pop(context);
+        if (value == currentRole) return;
+        Navigator.push(
+          context,
+          PageRouteBuilder(
+            pageBuilder: (context, animation, secondaryAnimation) => role.screen,
+          ),
+        );
+      },
+      controlAffinity: ListTileControlAffinity.trailing,
+      tileColor: currentRole == role.value
+          ? AppColors.selectedRoleColor
+          : AppColors.unselectedRoleColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+      ),
+      title: _buildRoleTitle(role, currentRole),
+      activeColor: AppColors.selectedRoleTextColor,
+    ),
+  );
+}
+
+void changeRole(BuildContext context, String currentRole) {
+  sheet(
+    context: context,
+    title: 'Change Role',
+    body: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ...roleOptions.map((role) => _buildRoleListTile(context, role, currentRole)),
+        const SizedBox(height: 30),
+      ],
+    ),
+  );
+}
+
+Widget buildRoleBar(BuildContext context, String currentRole, String title) {
+  return Container(
+    padding: EdgeInsets.only(top: 50, bottom: 10, left: 5, right: 0),
+    decoration: BoxDecoration(
+      border: Border(
+        bottom: BorderSide(
+          width: 1,
+          color: AppColors.darkColor,
+        ),
+      ),
+    ),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navBarColor,
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: () => changeRole(context, currentRole),
+          child: Row(
+            children: [
+              Text(
+                '${currentRole[0].toUpperCase()}${currentRole.substring(1)}',
+                style: TextStyle(fontSize: 20, color: AppColors.navBarTextColor),
+              ),
+              Icon(
+                Icons.keyboard_arrow_down,
+                size: 30,
+                color: AppColors.navBarTextColor,
+              ),
+            ],
+          ), 
+        ),
+      ],
+    ),
+  );
+}

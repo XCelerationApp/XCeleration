@@ -1,61 +1,37 @@
 import 'dart:convert';
 import 'time_formatter.dart';
-import '../core/components/dialog_utils.dart';
-import 'runner_time_functions.dart';
+import 'dialog_utils.dart';
+import '../runner_time_functions.dart';
 import 'package:flutter/material.dart';
-import 'database_helper.dart';
-import '../assistant/race_timer/timing_screen/model/runner_record.dart';
-import '../utils/enums.dart';
-import 'package:uuid/uuid.dart';
-
-// Uuid _uuid = Uuid();
+import '../database_helper.dart';
 
 decodeRaceTimesString(String encodedData) async {
   final decodedData = json.decode(encodedData);
   final startTime = null;
   final endTime = decodedData[1];
   final condensedRecords = decodedData[0];
-  List<RunnerRecord> records = [];
+  List<Map<String, dynamic>> records = [];
   int place = 0;
-  Uuid _uuid = Uuid();
   for (var recordString in condensedRecords) {
     if (loadDurationFromString(recordString) != null) {
       place++;
-      records.add(RunnerRecord(
-        id: _uuid.v4(),
-        elapsedTime: recordString,
-        type: RecordType.runnerTime,
-        place: place
-      ));
-      // records.add({
-      //   'finish_time': recordString,
-      //   'type': 'runner_time',
-      //   'is_confirmed': false,
-      //   'place': place
-      // });
+      records.add({'finish_time': recordString, 'type': 'runner_time', 'is_confirmed': false, 'text_color': null, 'place': place});
     }
     else {
-      final [type, offByString, finishTime] = recordString.split(' ');
-
-      int? offBy = int.tryParse(offByString);
-      if (offBy == null) {
-        debugPrint('Failed to parse offBy: $offByString');
-        continue;
-      }
-
+      final [type, offBy, finish_time] = recordString.split(' ');
       if (type == 'confirm_runner_number'){
-        records = confirmRunnerNumber(records, place - 1, finishTime);
+        records = confirmRunnerNumber(records, place - 1, finish_time);
       }
       else if (type == 'missing_runner_time'){
-        records = await missingRunnerTime(offBy!, records, place, finishTime);
-        place += offBy;
+        records = await missingRunnerTime(int.tryParse(offBy), records, place, finish_time);
+        place += int.tryParse(offBy)!;
       }
       else if (type == 'extra_runner_time'){
-        records = await extraRunnerTime(offBy, records, place, finishTime);
-        place -= offBy;
+        records = await extraRunnerTime(int.tryParse(offBy), records, place, finish_time);
+        place -= int.tryParse(offBy)!;
       }
       else {
-        debugPrint('Unknown type: $type, string: $recordString');
+        print("Unknown type: $type, string: $recordString");
       }
     }
   }
@@ -65,11 +41,10 @@ decodeRaceTimesString(String encodedData) async {
 Future<Map<String, dynamic>?> processEncodedTimingData(String data, BuildContext context) async {
   try {
     final timingData = await decodeRaceTimesString(data);
-    debugPrint(timingData);
+    print(timingData);
     for (var record in timingData['records']) {
-      debugPrint(record);
+      print(record);
     }
-    if (!context.mounted) return null;
     if (isValidTimingData(timingData)) {
       return timingData;
     } else {
@@ -110,11 +85,10 @@ Future<List<Map<String, dynamic>>> decodeBibRecordsString(String encodedBibRecor
 Future<List<Map<String, dynamic>>> processEncodedBibRecordsData(String data, BuildContext context, int raceId) async {
   try {
     final bibData = await decodeBibRecordsString(data, raceId);
-    debugPrint(bibData.toString());
+    print(bibData);
     for (var bibRecord in bibData) {
-      debugPrint(bibRecord.toString());
+      print(bibRecord);
     }
-    if (!context.mounted) return [];
     if (bibData.every((bibData) => isValidBibData(bibData))) {
       return bibData;
     } else {
@@ -138,7 +112,7 @@ bool isValidBibData(Map<String, dynamic> data) {
     data['name'] != null &&
     data['name'].isNotEmpty &&
     data['grade'] != null &&
-    (data['grade'] == 'Unknown' || (data['grade'] is int && data['grade'] > 0)) &&
+    data['grade'] > 0 &&
     data['school'] != null &&
     data['school'].isNotEmpty;
 }

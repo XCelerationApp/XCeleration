@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../core/theme/app_colors.dart';
+import 'app_colors.dart';
 
 Widget buildDropdown({
   required TextEditingController controller,
@@ -23,8 +23,8 @@ Widget buildDropdown({
           },
           child: Container(
             decoration: BoxDecoration(
-              color: error != null ? Colors.red.withAlpha((0.05 * 255).round()) : Colors.grey.withAlpha((0.05 * 255).round()),
-              border: Border.all(color: error != null ? Colors.red.withAlpha((0.5 * 255).round()) : Colors.grey.withAlpha((0.5 * 255).round())),
+              color: error != null ? Colors.red.withOpacity(0.05) : Colors.grey.withOpacity(0.05),
+              border: Border.all(color: error != null ? Colors.red.withOpacity(0.5) : Colors.grey.withOpacity(0.5)),
               borderRadius: BorderRadius.circular(borderRadius),
             ),
             child: DropdownButtonHideUnderline(
@@ -38,7 +38,7 @@ Widget buildDropdown({
                     ...items.map((item) => DropdownMenuItem(
                       value: item,
                       child: Text(item),
-                    )),
+                    )).toList(),
                   ],
                   onChanged: (value) {
                     setSheetState(() => controller.text = value ?? '');
@@ -114,19 +114,19 @@ Widget buildTextField({
             vertical: contentPadding,
           ),
           filled: true,
-          fillColor: error != null ? Colors.red.withAlpha((0.05 * 255).round()) : Colors.grey.withAlpha((0.05 * 255).round()),
+          fillColor: error != null ? Colors.red.withOpacity(0.05) : Colors.grey.withOpacity(0.05),
           prefixIcon: prefixIcon,
           suffixIcon: suffixIcon,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(borderRadius),
             borderSide: BorderSide(
-              color: error != null ? Colors.red.withAlpha((0.5 * 255).round()) : Colors.grey.withAlpha((0.5 * 255).round()),
+              color: error != null ? Colors.red.withOpacity(0.5) : Colors.grey.withOpacity(0.5),
             ),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(borderRadius),
             borderSide: BorderSide(
-              color: error != null ? Colors.red.withAlpha((0.5 * 255).round()) : Colors.grey.withAlpha((0.5 * 255).round()),
+              color: error != null ? Colors.red.withOpacity(0.5) : Colors.grey.withOpacity(0.5),
             ),
           ),
           focusedBorder: OutlineInputBorder(
