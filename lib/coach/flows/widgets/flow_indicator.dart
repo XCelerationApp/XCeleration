@@ -7,8 +7,7 @@ class EnhancedFlowIndicator extends StatelessWidget {
   final int currentStep;
   final VoidCallback? onBack;
 
-  const EnhancedFlowIndicator({
-    super.key,
+  const EnhancedFlowIndicator({super.key, 
     required this.totalSteps,
     required this.currentStep,
     this.onBack,
@@ -16,8 +15,9 @@ class EnhancedFlowIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 32,
+    return Container(
+      height: 16,
+      // margin: const EdgeInsets.only(top: 8),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -25,16 +25,12 @@ class EnhancedFlowIndicator extends StatelessWidget {
           if (onBack != null)
             Positioned(
               left: 16,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_back,
-                      size: 24, color: Colors.black),
-                  onPressed: onBack,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                ),
+              top: 4,
+              child: IconButton(
+                icon: const Icon(Icons.arrow_back, size: 24, color: Colors.black),
+                onPressed: onBack,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
               ),
             ),
           // Progress Indicator (always centered)
@@ -56,9 +52,7 @@ class EnhancedFlowIndicator extends StatelessWidget {
                         right: index < totalSteps - 1 ? 4 : 0,
                       ),
                       decoration: BoxDecoration(
-                        color: isCompleted || isCurrentStep
-                            ? AppColors.darkColor
-                            : AppColors.lightColor,
+                        color: isCompleted || isCurrentStep ? AppColors.darkColor : AppColors.lightColor,
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),

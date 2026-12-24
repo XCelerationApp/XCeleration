@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/utils/logger.dart';
 import 'package:flutter_portal/flutter_portal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io';
 
 /// Manages the tutorial system and coach marks
 class TutorialManager extends ChangeNotifier {
-  TutorialManager();
+  static final TutorialManager _instance = TutorialManager._internal();
+  factory TutorialManager() => _instance;
+  TutorialManager._internal();
 
   final Map<String, bool> _hasSeenTutorial = {};
   String? _activeCoachMark;
@@ -27,7 +28,7 @@ class TutorialManager extends ChangeNotifier {
   /// Start a tutorial sequence with the given coach mark IDs
   void startTutorial(List<String> coachMarkIds) async {
     _tutorialQueue = [];
-
+    
     for (final id in coachMarkIds) {
       final hasSeen = await hasSeenTutorial(id);
       if (!hasSeen) {
@@ -47,12 +48,12 @@ class TutorialManager extends ChangeNotifier {
     if (_activeCoachMark == null) return;
 
     await _markTutorialAsSeen(_activeCoachMark!);
-
+    
     // Check if the queue has items before removing
     if (_tutorialQueue.isNotEmpty) {
       _tutorialQueue.removeAt(0);
     }
-
+    
     // Always clear the target rect between tutorials
     _targetRect = null;
     notifyListeners();
@@ -78,7 +79,7 @@ class TutorialManager extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       return prefs.getBool(id) ?? false;
     } catch (e) {
-      Logger.d('Error checking if tutorial has been seen: $e');
+      debugPrint('Error checking if tutorial has been seen: $e');
       return false;
     }
   }
@@ -94,7 +95,7 @@ class TutorialManager extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(id, true);
     } catch (e) {
-      Logger.d('Error marking tutorial as seen: $e');
+      debugPrint('Error marking tutorial as seen: $e');
     }
   }
 }
@@ -122,7 +123,7 @@ class _TutorialRootState extends State<TutorialRoot> {
         children: [
           // Layer 1: Main content
           widget.child,
-
+          
           // Layer 2: Semi-transparent overlay with cutout
           ListenableBuilder(
             listenable: widget.tutorialManager,
@@ -198,7 +199,8 @@ class OverlayPainter extends CustomPainter {
     );
 
     // Create a path for the entire screen
-    final backgroundPath = Path()..addRect(Offset.zero & size);
+    final backgroundPath = Path()
+      ..addRect(Offset.zero & size);
 
     // Create a hole path for the target
     final holePath = Path()
@@ -219,7 +221,6 @@ class OverlayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(OverlayPainter oldDelegate) {
-    return targetRect != oldDelegate.targetRect ||
-        opacity != oldDelegate.opacity;
+    return targetRect != oldDelegate.targetRect || opacity != oldDelegate.opacity;
   }
 }

@@ -1,14 +1,11 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 
-typedef StepChangedCallback = void Function(int currentIndex);
-
 class FlowStep {
   final String title;
   final String description;
   final Widget content;
-  final bool canScroll;
-  final bool Function()? canProceed;
+  final Future<bool> Function()? canProceed;
   final VoidCallback? onNext;
   final VoidCallback? onBack;
   final StreamController<void> _contentChangeController;
@@ -17,7 +14,6 @@ class FlowStep {
     required this.title,
     required this.description,
     required this.content,
-    this.canScroll = true,
     this.canProceed,
     this.onNext,
     this.onBack,

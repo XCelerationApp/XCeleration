@@ -3,7 +3,6 @@ import '../theme/app_colors.dart';
 import '../theme/app_loading.dart';
 import '../../shared/role_screen.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
-import 'package:xceleration/core/utils/color_utils.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -12,8 +11,7 @@ class SplashScreen extends StatefulWidget {
   SplashScreenState createState() => SplashScreenState();
 }
 
-class SplashScreenState extends State<SplashScreen>
-    with SingleTickerProviderStateMixin {
+class SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _fadeInAnimation;
   late Animation<double> _scaleAnimation;
@@ -21,20 +19,20 @@ class SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
-
+    
     // Set up animations
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     );
-
+    
     _fadeInAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
         curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
       ),
     );
-
+    
     _scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
@@ -46,10 +44,10 @@ class SplashScreenState extends State<SplashScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Remove the native splash screen only after the first frame is rendered
       FlutterNativeSplash.remove();
-
+      
       // Start animation
       _controller.forward();
-
+      
       // Navigate after a delay
       Future.delayed(const Duration(milliseconds: 2500), () {
         _navigateToNextScreen();
@@ -74,7 +72,7 @@ class SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-
+    
     return Scaffold(
       backgroundColor: AppColors.primaryColor,
       body: AnimatedBuilder(
@@ -92,20 +90,20 @@ class SplashScreenState extends State<SplashScreen>
                       end: Alignment.bottomCenter,
                       colors: [
                         AppColors.primaryColor,
-                        ColorUtils.withOpacity(AppColors.primaryColor, 0.85),
+                        AppColors.primaryColor.withOpacity(0.85),
                       ],
                     ),
                   ),
                 ),
               ),
-
+              
               // Content
               SafeArea(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     const Spacer(flex: 2),
-
+                    
                     // Logo with animation
                     FadeTransition(
                       opacity: _fadeInAnimation,
@@ -119,8 +117,7 @@ class SplashScreenState extends State<SplashScreen>
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color:
-                                    ColorUtils.withOpacity(Colors.black, 0.2),
+                                color: Colors.black.withOpacity(0.2),
                                 blurRadius: 15,
                                 spreadRadius: 1,
                                 offset: const Offset(0, 4),
@@ -151,16 +148,16 @@ class SplashScreenState extends State<SplashScreen>
                         ),
                       ),
                     ),
-
+                    
                     SizedBox(height: size.height * 0.05),
-
+                    
                     // App name with animation
                     FadeTransition(
                       opacity: _fadeInAnimation,
                       child: Column(
                         children: [
                           Text(
-                            'XCeleration',
+                            'XCelerate',
                             style: TextStyle(
                               fontSize: 42,
                               fontWeight: FontWeight.bold,
@@ -169,8 +166,7 @@ class SplashScreenState extends State<SplashScreen>
                               shadows: [
                                 Shadow(
                                   blurRadius: 3.0,
-                                  color:
-                                      ColorUtils.withOpacity(Colors.black, 0.2),
+                                  color: Colors.black.withOpacity(0.2),
                                   offset: const Offset(0, 2),
                                 ),
                               ],
@@ -182,15 +178,15 @@ class SplashScreenState extends State<SplashScreen>
                             style: TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w500,
-                              color: ColorUtils.withOpacity(Colors.white, 0.9),
+                              color: Colors.white.withOpacity(0.9),
                             ),
                           ),
                         ],
                       ),
                     ),
-
+                    
                     const Spacer(flex: 3),
-
+                    
                     // Loading indicator - use a loading type that looks better on orange
                     AppLoading(
                       type: LoadingType.fadingCircle,
@@ -198,7 +194,7 @@ class SplashScreenState extends State<SplashScreen>
                       color: Colors.white,
                       size: 50,
                     ),
-
+                    
                     const Spacer(flex: 2),
                   ],
                 ),

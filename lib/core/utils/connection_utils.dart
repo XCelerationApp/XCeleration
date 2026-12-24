@@ -1,4 +1,4 @@
-import 'enums.dart';
+import '../../utils/enums.dart';
 
 const Map<DeviceName, String> _deviceNameStrings = {
   DeviceName.coach: 'Coach',

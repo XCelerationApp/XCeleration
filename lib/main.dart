@@ -1,77 +1,52 @@
-// import 'dart:io'; // Unused
+import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:xceleration/core/utils/logger.dart';
 import 'package:provider/provider.dart';
+import 'assistant/race_timer/timing_screen/model/timing_data.dart';
+import 'assistant/bib_number_recorder/bib_number_screen/model/bib_records_provider.dart';
 import 'core/theme/app_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'core/theme/typography.dart';
 import 'core/services/splash_screen.dart';
-import 'core/services/event_bus.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'coach/race_screen/controller/race_screen_controller.dart';
-import 'coach/races_screen/controller/races_controller.dart';
 
-/// EventBus provider wrapper for global event management
-class EventBusProvider extends ChangeNotifier {
-  final EventBus eventBus = EventBus.instance;
+Process? _flaskProcess;
 
-  void fireEvent(String eventType, [dynamic data]) {
-    Logger.d('EventBusProvider: Firing event $eventType with data: $data');
-    eventBus.fire(eventType, data);
-  }
-}
-
-// Production app entry point
 void main() async {
-  await _initializeApp();
-}
-
-// Common initialization
-Future<void> _initializeApp() async {
-  await dotenv.load(fileName: '.env');
-
-  await SentryFlutter.init(
-    (options) async {
-      options.dsn = dotenv.env['SENTRY_DSN'] ?? '';
-      options.tracesSampleRate = 1.0;
-      options.diagnosticLevel = SentryLevel.warning;
-      try {
-        final info = await PackageInfo.fromPlatform();
-        options.release =
-            '${info.packageName}@${info.version}+${info.buildNumber}';
-      } catch (_) {}
-    },
-    appRunner: () => _runApp(),
-  );
-}
-
-void _runApp() async {
-  // Initialize Flutter binding
+  // This is important to ensure the native splash screen works correctly
   WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  
+  // Preserve the native splash screen until the app is ready
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
-
-  // Set preferred orientations
+  
+  // Lock the orientation to portrait mode
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
-
+  
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (context) => EventBusProvider()),
         ChangeNotifierProvider(
-          create: (context) =>
-              RaceController(raceId: 0, parentController: RacesController()),
+          create: (context) => TimingData(),
         ),
-        ChangeNotifierProvider(create: (context) => RacesController()),
+        ChangeNotifierProvider(
+          create: (context) => BibRecordsProvider(),
+        ),
       ],
       child: const MyApp(),
     ),
   );
+}
+
+Future<void> startFlaskServer() async {
+  debugPrint('Starting Flask Server...');
+  _flaskProcess =  await Process.start('python', ['lib/server/mnist_image_classification.py']);
+}
+
+void stopFlaskServer() {
+  debugPrint('Stopping Flask Server');
+  _flaskProcess?.kill(); // Stop the Flask server
 }
 
 class MyApp extends StatelessWidget {
@@ -79,69 +54,60 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Get app name from environment or use default
-    final appName = dotenv.env['APP_NAME'];
-
     return MaterialApp(
-      title: appName,
-      theme: _buildTheme(),
-      home: const SplashScreen(),
-      showPerformanceOverlay: false,
-    );
-  }
-
-  ThemeData _buildTheme() {
-    return ThemeData(
-      primaryColor: AppColors.backgroundColor,
-      colorScheme: ColorScheme.fromSwatch(
-        primarySwatch: Colors.deepOrange,
-      ).copyWith(
-        secondary: AppColors.backgroundColor,
-        onPrimary: AppColors.lightColor,
-      ),
-      scaffoldBackgroundColor: AppColors.backgroundColor,
-      textSelectionTheme: TextSelectionThemeData(
-        cursorColor: AppColors.darkColor,
-        selectionColor: Colors.grey[300],
-        selectionHandleColor: AppColors.mediumColor,
-      ),
-      appBarTheme: AppBarTheme(
-        backgroundColor: AppColors.navBarColor,
-        foregroundColor: AppColors.navBarTextColor,
-        titleTextStyle:
-            const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-      ),
-      tabBarTheme: TabBarThemeData(
-        labelColor: AppColors.navBarTextColor,
-        unselectedLabelColor: AppColors.backgroundColor,
-        indicator: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: AppColors.navBarTextColor, width: 0),
+      title: 'XCelerate',
+      theme: ThemeData(
+        primaryColor: AppColors.backgroundColor,
+        colorScheme: ColorScheme.fromSwatch(
+          primarySwatch: Colors.deepOrange,
+        ).copyWith(
+          secondary: AppColors.backgroundColor,
+          onPrimary: AppColors.lightColor,
+        ),
+        scaffoldBackgroundColor: AppColors.backgroundColor,
+        textSelectionTheme: TextSelectionThemeData(
+          cursorColor: AppColors.darkColor,
+          selectionColor: Colors.grey[300],
+          selectionHandleColor: AppColors.mediumColor,
+        ),
+        appBarTheme: AppBarTheme(
+          backgroundColor: AppColors.navBarColor,
+          foregroundColor: AppColors.navBarTextColor,
+          titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        tabBarTheme: TabBarTheme(
+          labelColor: AppColors.navBarTextColor,
+          unselectedLabelColor: AppColors.backgroundColor,
+          indicator: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: AppColors.navBarTextColor, width: 0),
+            ),
+          ),
+        ),
+        textTheme: TextTheme(
+          displayLarge: AppTypography.displayLarge,
+          titleLarge: AppTypography.titleSemibold,
+          bodyLarge: AppTypography.bodyRegular,
+          bodyMedium: AppTypography.bodyRegular,
+          labelLarge: AppTypography.bodySemibold,
+          bodySmall: TextStyle(color: AppColors.mediumColor),
+        ),
+        buttonTheme: ButtonThemeData(
+          buttonColor: AppColors.navBarTextColor,
+          textTheme: ButtonTextTheme.primary,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8.0),
+          ),
+        ),
+        iconTheme: IconThemeData(color: AppColors.mediumColor),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            textStyle: TextStyle(color: AppColors.darkColor),
+            foregroundColor: AppColors.darkColor, 
           ),
         ),
       ),
-      textTheme: TextTheme(
-        displayLarge: AppTypography.displayLarge,
-        titleLarge: AppTypography.titleSemibold,
-        bodyLarge: AppTypography.bodyRegular,
-        bodyMedium: AppTypography.bodyRegular,
-        labelLarge: AppTypography.bodySemibold,
-        bodySmall: TextStyle(color: AppColors.mediumColor),
-      ),
-      buttonTheme: ButtonThemeData(
-        buttonColor: AppColors.navBarTextColor,
-        textTheme: ButtonTextTheme.primary,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8.0),
-        ),
-      ),
-      iconTheme: IconThemeData(color: AppColors.mediumColor),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          textStyle: TextStyle(color: AppColors.darkColor),
-          foregroundColor: AppColors.darkColor,
-        ),
-      ),
+      home: const SplashScreen(),
     );
   }
 }

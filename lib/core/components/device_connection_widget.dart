@@ -1,40 +1,24 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/utils/logger.dart';
 import 'connection_components.dart';
+import '../../utils/enums.dart';
 import 'dart:async';
-import 'package:audioplayers/audioplayers.dart' as audio;
-import '../services/device_connection_service.dart';
 
-Widget deviceConnectionWidget(BuildContext context, DevicesManager devices,
-    {Function? callback, bool inSheet = true}) {
-  void handleCallback() async {
-    if (callback != null) {
-      await callback();
-    }
-    try {
-      final player = audio.AudioPlayer();
-      await player.play(audio.AssetSource('sounds/completed_ding.mp3'));
-    } catch (e) {
-      Logger.d('Error playing completion sound: $e');
-    }
-    if (inSheet) {
-      Future.delayed(const Duration(seconds: 1), () {
-        // Check if the context is still valid before using Navigator
-        if (context.mounted) {
-          Navigator.pop(context);
-        }
-      });
-    }
-  }
-
+Widget deviceConnectionWidget(
+  DeviceName deviceName, 
+  DeviceType deviceType, 
+  Map<DeviceName, Map<String, dynamic>> otherDevices, 
+  {Function? callback}
+) {
   return Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      WirelessConnectionWidget(
-        devices: devices,
-        callback: handleCallback,
-      ),
-
+        WirelessConnectionWidget(
+          deviceName: deviceName,
+          deviceType: deviceType,
+          otherDevices: otherDevices,
+          callback: callback,
+        ),
+      
       // Separator
       const SizedBox(height: 16),
       const Text(
@@ -45,14 +29,15 @@ Widget deviceConnectionWidget(BuildContext context, DevicesManager devices,
           height: 1.5,
         ),
       ),
-
       const SizedBox(height: 16),
-
+      
       // QR connection button
-      QRConnectionWidget(
-        devices: devices,
-        callback: handleCallback,
-      ),
+        QRConnectionWidget(
+          deviceName: deviceName,
+          deviceType: deviceType,
+          otherDevices: otherDevices,
+          callback: callback,
+        ),
     ],
   );
 }

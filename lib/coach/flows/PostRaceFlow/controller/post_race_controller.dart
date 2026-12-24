@@ -1,77 +1,154 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/utils/logger.dart';
-import 'package:xceleration/coach/flows/model/flow_model.dart';
-import 'package:xceleration/coach/flows/PostRaceFlow/steps/load_results/load_results_step.dart';
-import 'package:xceleration/coach/flows/PostRaceFlow/steps/review_results/review_results_step.dart';
-import '../../controller/flow_controller.dart';
-import '../steps/load_results/controller/load_results_controller.dart';
-import '../steps/reconnect/reconnect_step.dart';
+import 'package:xcelerate/coach/race_screen/widgets/bib_conflicts_sheet.dart';
+import 'package:xcelerate/coach/race_screen/widgets/timing_conflicts_sheet.dart';
+import 'package:xcelerate/core/services/device_connection_service.dart';
+import 'package:xcelerate/coach/flows/controller/flow_controller.dart';
+import 'package:xcelerate/coach/flows/model/flow_model.dart';
+import 'package:xcelerate/utils/enums.dart';
+import '../../../../utils/database_helper.dart';
+import '../../../../utils/runner_time_functions.dart';
+import '../../../../utils/encode_utils.dart';
+import '../../../merge_conflicts_screen/model/timing_data.dart';
+import 'package:xcelerate/coach/race_screen/widgets/runner_record.dart';
+import '../steps/load_results/load_results_step.dart';
+import '../steps/review_results/review_results_step.dart';
+import '../steps/save_results/save_results_step.dart';
 
-/// Controller for managing the post-race flow
 class PostRaceController {
   final int raceId;
-
-  // Controllers
-  late final LoadResultsController _loadResultsController;
-
+  
+  // Controller state
+  Map<DeviceName, Map<String, dynamic>> otherDevices = {};
+  
   // Flow steps
-  late final ReconnectStep _reconnectStep;
-  late final LoadResultsStep _loadResultsStep;
-  late final ReviewResultsStep _reviewResultsStep;
-
-  // Track flow position
-  int? _lastStepIndex;
-
-  /// Constructor
+  late LoadResultsStep _loadResultsStep;
+  late ReviewResultsStep _reviewResultsStep;
+  late SaveResultsStep _saveResultsStep;
+  
+  // Constructor
   PostRaceController({required this.raceId}) {
+    otherDevices = DeviceConnectionService.createOtherDeviceList(
+      DeviceName.coach,
+      DeviceType.browserDevice,
+    );
+    
     _initializeSteps();
   }
-
-  /// Initialize the flow steps
+  
+  // Initialize the flow steps
   void _initializeSteps() {
-    // Create controllers first so they can be shared between steps
-    _loadResultsController =
-        LoadResultsController(raceId: raceId, callback: _updateReviewStep);
-
-    // Create steps with the controllers
-    _reconnectStep = ReconnectStep();
     _loadResultsStep = LoadResultsStep(
-      controller: _loadResultsController,
+      otherDevices: otherDevices,
+      reloadDevices: () => loadResults(),
+      onResultsLoaded: (context) => processReceivedData(context),
+      showBibConflictsSheet: (context) => showBibConflictsSheet(context),
+      showTimingConflictsSheet: (context) => showTimingConflictsSheet(context),
     );
-
+    
     _reviewResultsStep = ReviewResultsStep();
+    
+    _saveResultsStep = SaveResultsStep();
   }
 
-  /// Update ReviewResultsStep with latest results from LoadResultsController
-  void _updateReviewStep() {
-    Logger.d('Updating ReviewResultsStep with latest results');
-    _reviewResultsStep.results = _loadResultsController.results;
-  }
 
-  /// Show the post-race flow
+  Future<void> loadResults() async {
+    final TimingData? savedResults = await DatabaseHelper.instance.getRaceResultsData(raceId);
+    if (savedResults != null) {
+      _reviewResultsStep.timingData = savedResults;
+      _loadResultsStep.resultsLoaded = true;
+      
+      // Check for conflicts in the loaded data
+      _loadResultsStep.hasBibConflicts = containsBibConflicts(savedResults.runnerRecords);
+      _loadResultsStep.hasTimingConflicts = containsTimingConflicts(savedResults);
+    }
+  }
+  
+  Future<void> saveRaceResults() async {
+    if (_reviewResultsStep.timingData != null) {
+      await DatabaseHelper.instance.saveRaceResults(
+        raceId,
+        _reviewResultsStep.timingData!,
+      );
+    }
+  }
+  
+  Future<void> processReceivedData(BuildContext context) async {
+    String? bibRecordsData = otherDevices[DeviceName.bibRecorder]?['data'];
+    String? finishTimesData = otherDevices[DeviceName.raceTimer]?['data'];
+    if (bibRecordsData != null && finishTimesData != null) {
+      await processEncodedBibRecordsData(
+        bibRecordsData,
+        context,
+        raceId
+      );
+      
+      final processedTimingData = await processEncodedTimingData(
+        finishTimesData,
+        context
+      );
+      
+      _reviewResultsStep.timingData = processedTimingData;
+      
+      _loadResultsStep.resultsLoaded = true;
+      _loadResultsStep.hasBibConflicts = containsBibConflicts(processedTimingData!.runnerRecords);
+      _loadResultsStep.hasTimingConflicts = containsTimingConflicts(processedTimingData);
+      
+      await saveRaceResults();
+    }
+  }
+  
   Future<bool> showPostRaceFlow(BuildContext context, bool dismissible) async {
     // Get steps
     final steps = _getSteps();
-    final int startIndex = _lastStepIndex ?? 0;
-
-    // Show the flow
+    
     return await showFlow(
       context: context,
       steps: steps,
       showProgressIndicator: dismissible,
-      initialIndex: startIndex,
-      onDismiss: (lastIndex) {
-        _lastStepIndex = lastIndex;
-      },
     );
   }
 
-  /// Get the flow steps
+  Future<void> showBibConflictsSheet(BuildContext context) async {
+    if (_reviewResultsStep.timingData == null) return;
+    
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => BibConflictsSheet(runnerRecords: _reviewResultsStep.timingData!.runnerRecords),
+    );
+  }
+
+  Future<void> showTimingConflictsSheet(BuildContext context) async {
+    if (_reviewResultsStep.timingData == null) return;
+    
+    final conflictingRecords = getConflictingRecords(_reviewResultsStep.timingData!.records, _reviewResultsStep.timingData!.records.length);
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => TimingConflictsSheet(
+        conflictingRecords: conflictingRecords,
+        timingData: _reviewResultsStep.timingData!,
+        runnerRecords: _reviewResultsStep.timingData!.runnerRecords,
+        raceId: raceId,
+      ),
+    );
+  }
+
   List<FlowStep> _getSteps() {
     return [
-      _reconnectStep,
       _loadResultsStep,
       _reviewResultsStep,
+      _saveResultsStep,
     ];
+  }
+
+  bool containsBibConflicts(List<RunnerRecord> records) {
+    return records.any((record) => record.error != null);
+  }
+
+  bool containsTimingConflicts(TimingData data) {
+    return getConflictingRecords(data.records, data.records.length).isNotEmpty;
   }
 }

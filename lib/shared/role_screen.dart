@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import '../coach/races_screen/screen/races_screen.dart';
-import '../assistant/race_timer/screen/timing_screen.dart';
-import '../assistant/bib_number_recorder/screen/bib_number_screen.dart';
+import '../assistant/race_timer/timing_screen/screen/timing_screen.dart';
+import '../assistant/bib_number_recorder/bib_number_screen/screen/bib_number_screen.dart';
 import '../core/theme/app_colors.dart';
-import '../core/theme/typography.dart';
 
 class CustomPageRoute extends PageRouteBuilder {
   final Widget child;
@@ -34,17 +33,11 @@ Widget buildRoleButton({
       onPressed: onPressed,
       style: ElevatedButton.styleFrom(
         padding: const EdgeInsets.all(20.0),
-        elevation: 5,
-        shadowColor: Colors.black,
-        minimumSize: const Size(300, 75),
+        fixedSize: const Size(300, 75),
       ),
       child: Text(
         text,
-        style: AppTypography.displaySmall.copyWith(
-          fontWeight: FontWeight.w400,
-          // fontSize: AppTypography.titleLargeSize,
-          color: AppColors.selectedRoleTextColor,
-        ),
+        style: TextStyle(fontSize: 30, color: AppColors.selectedRoleTextColor),
       ),
     ),
   );
@@ -58,30 +51,35 @@ class RoleScreen extends StatelessWidget {
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
-          color: AppColors.primaryColor,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              AppColors.primaryColor,
+              AppColors.primaryColor.withAlpha((0.9 * 255).round()),
+            ],
+          ),
         ),
         child: SafeArea(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              const SizedBox(height: 20),
               Text(
-                'Welcome to XCeleration',
-                style: AppTypography.displaySmall.copyWith(
+                'Welcome to XCelerate',
+                style: TextStyle(
+                  fontSize: 32,
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
                 ),
-                textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 30, width: double.infinity),
+              const SizedBox(height: 40, width: double.infinity),
               Text(
                 'Please select your role',
-                style: AppTypography.titleRegular.copyWith(
-                    fontWeight: FontWeight.w300,
-                    color: AppColors.backgroundColor),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w300, color: AppColors.backgroundColor),
                 textAlign: TextAlign.center,
               ),
-              SizedBox(height: 40),
+              SizedBox(height: 30),
               buildRoleButton(
                 text: 'Coach',
                 onPressed: () {
@@ -108,9 +106,7 @@ class RoleScreen extends StatelessWidget {
 }
 
 class AssistantRoleScreen extends StatelessWidget {
-  const AssistantRoleScreen({super.key, this.showBackArrow = true});
-
-  final bool showBackArrow;
+  const AssistantRoleScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -119,29 +115,35 @@ class AssistantRoleScreen extends StatelessWidget {
         children: [
           Container(
             decoration: BoxDecoration(
-              color: AppColors.primaryColor,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  AppColors.primaryColor,
+                  AppColors.primaryColor.withAlpha((0.9 * 255).round()),
+                ],
+              ),
             ),
             child: SafeArea(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
+                  const SizedBox(height: 20),
                   Text(
                     'Assistant Role',
-                    style: AppTypography.displayMedium.copyWith(
+                    style: TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.bold,
                       color: Colors.white,
                     ),
-                    textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 30, width: double.infinity),
+                  const SizedBox(height: 40, width: double.infinity),
                   Text(
                     'Please select your role',
-                    style: AppTypography.titleRegular.copyWith(
-                        fontWeight: FontWeight.w300,
-                        color: AppColors.backgroundColor),
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w300, color: AppColors.backgroundColor),
                     textAlign: TextAlign.center,
                   ),
-                  SizedBox(height: 40),
+                  SizedBox(height: 30),
                   buildRoleButton(
                     text: 'Timer',
                     onPressed: () {
@@ -163,16 +165,15 @@ class AssistantRoleScreen extends StatelessWidget {
               ),
             ),
           ),
-          if (showBackArrow)
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.only(left: 8.0, top: 8.0),
-                child: IconButton(
-                  icon: Icon(Icons.arrow_back_ios, color: Colors.white),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8.0, top: 8.0),
+              child: IconButton(
+                icon: Icon(Icons.arrow_back_ios, color: Colors.white),
+                onPressed: () => Navigator.of(context).pop(),
               ),
             ),
+          ),
         ],
       ),
     );

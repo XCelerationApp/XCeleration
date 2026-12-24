@@ -1,25 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/utils/enums.dart' hide EventTypes;
+import '../../../core/theme/app_colors.dart';
+import '../widgets/modern_detail_row.dart';
+import '../widgets/race_status_indicator.dart';
 import '../controller/race_screen_controller.dart';
-import '../widgets/tab_bar.dart';
-import '../widgets/tab_bar_view.dart';
-import '../widgets/race_header.dart';
-import '../widgets/race_details_tab.dart';
-import '../../../core/services/event_bus.dart';
-import '../../../shared/models/race.dart';
-import 'dart:async';
-import '../../races_screen/controller/races_controller.dart';
-import 'package:provider/provider.dart';
+
+
 
 class RaceScreen extends StatefulWidget {
-  final RacesController parentController;
   final int raceId;
-  final RaceScreenPage page;
   const RaceScreen({
-    super.key,
-    required this.parentController,
+    super.key, 
     required this.raceId,
-    this.page = RaceScreenPage.main,
   });
 
   @override
@@ -27,108 +18,256 @@ class RaceScreen extends StatefulWidget {
 }
 
 class RaceScreenState extends State<RaceScreen> with TickerProviderStateMixin {
+  // Controller
+  late RaceScreenController _controller;
   bool _isLoading = true;
-  StreamSubscription? _flowStateSubscription;
-  RaceController? _controller; // Store a reference to the controller
-
+  
   @override
   void initState() {
     super.initState();
-    // No manual controller instantiation; will use Provider
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadRaceData());
+    _controller = RaceScreenController(raceId: widget.raceId);
+    _loadRaceData();
   }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Safely store a reference to the controller
-    _controller = Provider.of<RaceController>(context, listen: false);
-  }
-
-  @override
-  void dispose() {
-    // Use the stored controller reference instead of accessing Provider in dispose
-    if (_controller?.tabController != null) {
-      _controller!.tabController.dispose();
-    }
-    _flowStateSubscription?.cancel();
-    super.dispose();
-  }
-
+  
   Future<void> _loadRaceData() async {
-    final controller = Provider.of<RaceController>(context, listen: false);
-    controller.tabController = TabController(length: 2, vsync: this);
-    // Navigate to results page if specified
-    if (widget.page == RaceScreenPage.results) {
-      controller.tabController.animateTo(1);
-    }
-    // Add listener to update UI when tab changes
-    controller.tabController.addListener(() {
-      setState(() {}); // Refresh UI when tab changes
-    });
-    await controller.init(context);
+    await _controller.init(context);
     if (mounted) {
       setState(() {
         _isLoading = false;
       });
     }
-    // Subscribe to flow state changes to refresh UI when needed
-    _flowStateSubscription =
-        EventBus.instance.on(EventTypes.raceFlowStateChanged, (event) {
-      // Only handle events for this race
-      if (event.data != null && event.data['raceId'] == widget.raceId) {
-        _refreshRaceData();
-      }
-    });
   }
 
-  // Refresh race data when flow state changes
-  Future<void> _refreshRaceData() async {
-    setState(() {
-      _isLoading = true;
-    });
-    final controller = Provider.of<RaceController>(context, listen: false);
-    final updatedRace = await controller.loadRace();
-    if (mounted && updatedRace != null) {
-      setState(() {
-        controller.race = updatedRace;
-        _isLoading = false;
-      });
+  Widget _buildModernDetailRow(String label, String value, IconData icon, {bool isMultiLine = false}) {
+    return ModernDetailRow(
+      label: label,
+      value: value,
+      icon: icon,
+      isMultiLine: isMultiLine,
+    );
+  }
+
+  String _getStatusText(String flowState) {
+    switch (flowState) {
+      case 'setup':
+        return 'Setup';
+      case 'pre-race':
+        return 'Pre-Race';
+      case 'post-race':
+        return 'Post-Race';
+      case 'finished':
+        return 'Finished';
+      default:
+        return 'Unknown';
+    }
+  }
+  Color _getStatusColor(String flowState) {
+    switch (flowState) {
+      case 'setup':
+        return Colors.amber;
+      case 'pre-race':
+        return Colors.blue;
+      case 'post-race':
+        return Colors.purple;
+      case 'finished':
+        return Colors.green;
+      default:
+        return Colors.grey;
     }
   }
 
+  IconData _getStatusIcon(String flowState) {
+    switch (flowState) {
+      case 'setup':
+        return Icons.settings;
+      case 'pre-race':
+        return Icons.timer;
+      case 'post-race':
+        return Icons.flag;
+      case 'finished':
+        return Icons.check_circle;
+      default:
+        return Icons.help;
+    }
+  }
+
+
   @override
   Widget build(BuildContext context) {
-    final controller = Provider.of<RaceController>(context);
-    if (_isLoading || controller.race == null) {
+    if (_isLoading || _controller.race == null) {
       return const Center(
         child: CircularProgressIndicator(),
       );
     }
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, child) {
-        return Column(
-          mainAxisSize: MainAxisSize.max,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Race Header
-            RaceHeader(controller: controller),
-            if (controller.race!.flowState != Race.FLOW_FINISHED) ...[
-              Expanded(
-                child: SingleChildScrollView(
-                  child: RaceDetailsTab(controller: controller),
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Rounded header with gradient background
+        Container(
+          constraints: const BoxConstraints(
+            minHeight: 50, // Reduced height
+            maxHeight: 70, // Reduced max height
+          ),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                AppColors.primaryColor,
+                AppColors.primaryColor,
+              ],
+            ),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)), // Increased rounding
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0), // Reduced padding
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Sheet handle at the top
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 8), // Reduced margin
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.7),
+                  borderRadius: BorderRadius.circular(2),
                 ),
-              )
-            ] else ...[
-              // Tab Bar for finished races
-              TabBarWidget(controller: controller),
-              // Tab Bar View
-              TabBarViewWidget(controller: controller),
+              ),
+              // Race name
+              Text(
+                _controller.race!.race_name,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 22, // Reduced font size
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
             ],
-          ],
-        );
-      },
+          ),
+        ),
+        
+        // Action button area - updated color
+        Container(
+          color: AppColors.primaryColor, // Using primary color instead of blue
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16), // Reduced padding
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(4), // Reduced padding
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  _getStatusIcon(_controller.race!.flowState),
+                  color: _getStatusColor(_controller.race!.flowState),
+                  size: 14, // Reduced icon size
+                ),
+              ),
+              const SizedBox(width: 8), // Reduced spacing
+              Text(
+                _getStatusText(_controller.race!.flowState),
+                style: TextStyle(
+                  color: _getStatusColor(_controller.race!.flowState),
+                  fontWeight: FontWeight.w500,
+                  fontSize: 14, // Reduced font size
+                ),
+              ),
+              const Spacer(),
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16), // Reduced radius
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16), // Reduced radius
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => _controller.continueRaceFlow(context),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), // Reduced padding
+                        child: Text(
+                          'Continue',
+                          style: TextStyle(
+                            color: AppColors.primaryColor, // Match primary color
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13, // Reduced font size
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        
+        // Race details content
+        Expanded(
+          child: Container(
+            decoration: const BoxDecoration(
+              color: Color(0xFFF7F7F7),
+            ),
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.all(16), // Reduced padding
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_controller.race != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: RaceStatusIndicator(flowState: _controller.race!.flowState),
+                      ),
+                    ],
+                    const Text(
+                      'Race Details',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18, // Reduced font size
+                        color: Color(0xFF333333),
+                      ),
+                    ),
+                    const SizedBox(height: 16), // Reduced spacing
+                    _buildModernDetailRow(
+                      'Date',
+                      _controller.race!.race_date.toString().split(' ')[0],
+                      Icons.calendar_today_rounded,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildModernDetailRow(
+                      'Location',
+                      _controller.race!.location,
+                      Icons.location_on_rounded,
+                      isMultiLine: true,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildModernDetailRow(
+                      'Distance',
+                      '${_controller.race!.distance} ${_controller.race!.distanceUnit}',
+                      Icons.straighten_rounded,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildModernDetailRow(
+                      'Teams',
+                      _controller.race!.teams.join(', '),
+                      Icons.group_rounded,
+                    ),
+                    // Status section removed
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,44 +1,89 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/coach/flows/model/flow_model.dart';
-import 'widgets/load_results_widget.dart';
-import 'controller/load_results_controller.dart';
+import 'package:xcelerate/coach/flows/model/flow_model.dart';
+import 'widgets/results_loader_widget.dart';
+import 'package:xcelerate/utils/enums.dart';
 
 /// A FlowStep implementation for the load results step in the post-race flow
 class LoadResultsStep extends FlowStep {
-  /// Controller for managing load results functionality
-  final LoadResultsController controller;
+  // Private fields to store state
+  bool _resultsLoaded;
+  bool _hasBibConflicts;
+  bool _hasTimingConflicts;
+  final Map<DeviceName, Map<String, dynamic>> _otherDevices;
+  final Function() _reloadDevices;
+  final Function(BuildContext context) _onResultsLoaded;
+  final Function(BuildContext context) _showBibConflictsSheet;
+  final Function(BuildContext context) _showTimingConflictsSheet;
 
-  /// Creates a new instance of LoadResultsStep
-  LoadResultsStep({
-    required this.controller,
-  }) : super(
-          title: 'Load Results',
-          description:
-              'Load the results of the race from the assistant devices.',
-          // Initialize with a placeholder
-          content: SizedBox.shrink(),
-        ) {
-    // Listen to controller changes and notify the flow system
-    controller.addListener(_onControllerUpdate);
+  // Getters for the state
+  bool get resultsLoaded => _resultsLoaded;
+  bool get hasBibConflicts => _hasBibConflicts;
+  bool get hasTimingConflicts => _hasTimingConflicts;
+  
+  // Setters for the state
+  set resultsLoaded(bool value) {
+    _resultsLoaded = value;
+    notifyContentChanged();
   }
-
-  @override
-  void dispose() {
-    controller.removeListener(_onControllerUpdate);
-    super.dispose();
+  
+  set hasBibConflicts(bool value) {
+    _hasBibConflicts = value;
+    notifyContentChanged();
   }
-
-  // Notify the flow system when controller state changes
-  void _onControllerUpdate() {
+  
+  set hasTimingConflicts(bool value) {
+    _hasTimingConflicts = value;
     notifyContentChanged();
   }
 
+  /// Creates a new instance of LoadResultsStep
+  LoadResultsStep({
+    required Map<DeviceName, Map<String, dynamic>> otherDevices,
+    required Function() reloadDevices,
+    required Function(BuildContext context) onResultsLoaded,
+    required Function(BuildContext context) showBibConflictsSheet,
+    required Function(BuildContext context) showTimingConflictsSheet,
+  }) :
+    _resultsLoaded = false,
+    _hasBibConflicts = false,
+    _hasTimingConflicts = false,
+    _otherDevices = otherDevices,
+    _reloadDevices = reloadDevices,
+    _onResultsLoaded = onResultsLoaded,
+    _showBibConflictsSheet = showBibConflictsSheet,
+    _showTimingConflictsSheet = showTimingConflictsSheet,
+    super(
+      title: 'Load Results',
+      description: 'Load the results of the race from the assistant devices.',
+      content: SingleChildScrollView(
+        child: ResultsLoaderWidget(
+          resultsLoaded: false,
+          onResultsLoaded: onResultsLoaded,
+          hasBibConflicts: false,
+          hasTimingConflicts: false,
+          otherDevices: otherDevices,
+          onReloadPressed: () {},
+          onBibConflictsPressed: (context) {},
+          onTimingConflictsPressed: (context) {},
+        ),
+      ),
+      canProceed: () async => true,
+    );
+  
+  // Override to rebuild the content with current state
   @override
-  Widget get content => LoadResultsWidget(controller: controller);
-
-  @override
-  bool Function()? get canProceed => () =>
-      controller.resultsLoaded &&
-      !controller.hasBibConflicts &&
-      !controller.hasTimingConflicts;
+  Widget get content {
+    return SingleChildScrollView(
+      child: ResultsLoaderWidget(
+        resultsLoaded: _resultsLoaded,
+        onResultsLoaded: _onResultsLoaded,
+        hasBibConflicts: _hasBibConflicts,
+        hasTimingConflicts: _hasTimingConflicts,
+        otherDevices: _otherDevices,
+        onReloadPressed: _reloadDevices,
+        onBibConflictsPressed: _showBibConflictsSheet,
+        onTimingConflictsPressed: _showTimingConflictsSheet,
+      ),
+    );
+  }
 }

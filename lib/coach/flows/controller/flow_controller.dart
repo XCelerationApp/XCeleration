@@ -1,50 +1,51 @@
 import 'package:flutter/material.dart';
-import 'package:xceleration/core/utils/logger.dart';
-import 'package:xceleration/core/components/button_components.dart';
 import '../model/flow_model.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/utils/sheet_utils.dart';
+import '../../../utils/sheet_utils.dart';
+import '../../../core/theme/typography.dart';
 import '../../flows/widgets/flow_indicator.dart';
+import '../SetupFlow/controller/setup_controller.dart';
 import '../PreRaceFlow/controller/pre_race_controller.dart';
 import '../PostRaceFlow/controller/post_race_controller.dart';
-import 'dart:async';
-import '../../../core/utils/database_helper.dart';
-import '../../../coach/race_screen/controller/race_screen_controller.dart';
-import '../../../core/services/event_bus.dart';
 import '../../../shared/models/race.dart';
+import 'dart:async';
+import '../../../utils/database_helper.dart';
 
 /// Controller class for handling all flow-related operations
 class MasterFlowController {
-  final RaceController raceController;
+  final int raceId;
+  Race? race;
+  late SetupController setupController;
   late PreRaceController preRaceController;
   late PostRaceController postRaceController;
 
-  MasterFlowController({required this.raceController}) {
-    preRaceController = PreRaceController(raceId: raceController.raceId);
-    postRaceController = PostRaceController(raceId: raceController.raceId);
+  MasterFlowController({required this.raceId, Race? race}) {
+    race = race;
+    setupController = SetupController(raceId: raceId);
+    preRaceController = PreRaceController(raceId: raceId);
+    postRaceController = PostRaceController(raceId: raceId);
   }
 
   /// Continue the race flow based on the current state
   Future<void> continueRaceFlow(BuildContext context) async {
-    if (raceController.race == null) {
+    if (race == null) {
       // If race is null, try to load it
-      raceController.race =
-          await DatabaseHelper.instance.getRaceById(raceController.raceId);
-      if (raceController.race == null) {
-        Logger.d('Error: Race not found');
+      race = await DatabaseHelper.instance.getRaceById(raceId);
+      if (race == null) {
+        debugPrint('Error: Race not found');
         return;
       }
     }
-
-    // Check if context is still mounted after async operation
-    if (!context.mounted) return;
-
-    switch (raceController.race!.flowState) {
-      case Race.FLOW_PRE_RACE:
+    
+    switch (race!.flowState) {
+      case 'setup':
+        await _setupFlow(context);
+        break;
+      case 'pre-race':
         await _preRaceFlow(context);
         break;
-      case Race.FLOW_POST_RACE:
+      case 'post-race':
         await _postRaceFlow(context);
         break;
     }
@@ -52,105 +53,47 @@ class MasterFlowController {
 
   /// Update the race flow state
   Future<void> updateRaceFlowState(String newState) async {
-    await DatabaseHelper.instance
-        .updateRaceFlowState(raceController.raceId, newState);
-    if (raceController.race != null) {
-      raceController.race = raceController.race!.copyWith(flowState: newState);
+    await DatabaseHelper.instance.updateRaceFlowState(raceId, newState);
+    if (race != null) {
+      race = race!.copyWith(flowState: newState);
     }
-
-    Logger.d(
-        'MasterFlowController: Flow state changed to $newState for race: ${raceController.raceId}');
-
-    // Fire event (for components that use the event bus)
-    EventBus.instance.fire(EventTypes.raceFlowStateChanged, {
-      'raceId': raceController.raceId,
-      'newState': newState,
-      'race': raceController.race,
-    });
   }
 
-  /// Navigate to the appropriate screen based on flow state
-  Future<bool> handleFlowNavigation(
-      BuildContext context, String flowState) async {
-    // For completed states, just return to race screen (already there)
-    if (flowState.contains(Race.FLOW_COMPLETED_SUFFIX) ||
-        flowState == Race.FLOW_FINISHED) {
-      // Make sure we're on the race details tab
-      if (raceController.tabController.index != 0) {
-        raceController.tabController.animateTo(0);
-      }
-      return true;
-    }
-
-    // For regular states, use the existing flow methods
-    switch (flowState) {
-      case Race.FLOW_PRE_RACE:
-        return _preRaceFlow(context);
-      case Race.FLOW_POST_RACE:
-        return _postRaceFlow(context);
-      default:
-        Logger.d('Unknown flow state: $flowState');
-        return false;
-    }
+  /// Setup the race with runners
+  /// Shows a flow with the provided steps and handles user progression
+  Future<bool> _setupFlow(BuildContext context) async {
+    final bool completed = await setupController.showSetupFlow(context, true);
+    if (!completed) return false;
+    await updateRaceFlowState('pre-race');
+    return _preRaceFlow(context);
   }
 
   /// Pre-race setup flow
   /// Shows a flow for pre-race setup and coordination
   Future<bool> _preRaceFlow(BuildContext context) async {
-    // Get a more stable context from root navigator
-    final navigatorContext = Navigator.of(context, rootNavigator: true).context;
-
-    // Use the navigator context which is more stable during transitions
-    final contextToUse = context.mounted ? context : navigatorContext;
-
-    final bool completed =
-        await preRaceController.showPreRaceFlow(contextToUse, true);
-
-    // If not completed, just return
+    final bool completed = await preRaceController.showPreRaceFlow(context, true);
     if (!completed) return false;
-
-    // Mark as pre-race-completed instead of moving directly to post-race
-    await updateRaceFlowState(Race.FLOW_PRE_RACE_COMPLETED);
-
-    // Return to race screen without starting the next flow automatically
-    return true;
+    await updateRaceFlowState('post-race');
+    return _postRaceFlow(context);
   }
 
   /// Post-race setup flow
   /// Shows a flow for post-race data collection and result processing
   Future<bool> _postRaceFlow(BuildContext context) async {
-    // Get a more stable context from root navigator
-    final navigatorContext = Navigator.of(context, rootNavigator: true).context;
-
-    // Use the navigator context which is more stable during transitions
-    final contextToUse = context.mounted ? context : navigatorContext;
-
-    final bool completed =
-        await postRaceController.showPostRaceFlow(contextToUse, true);
-
-    // If not completed, just return
+    final bool completed = await postRaceController.showPostRaceFlow(context, true);
     if (!completed) return false;
-
-    // Set the race state directly to finished after post-race flow completes
-    await updateRaceFlowState(Race.FLOW_FINISHED);
-
-    // Add a short delay to let the UI settle
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    // Return to race results tab
-    raceController.tabController.animateTo(1);
+    await updateRaceFlowState('finished');
     return true;
   }
+
 }
 
 class FlowController extends ChangeNotifier {
-  int _currentIndex;
+  int _currentIndex = 0;
   final List<FlowStep> steps;
   StreamSubscription<void>? _contentChangeSubscription;
-  final StepChangedCallback? onStepChanged;
 
-  FlowController(this.steps, {int initialIndex = 0, this.onStepChanged})
-      : _currentIndex = initialIndex {
+  FlowController(this.steps) {
     _subscribeToCurrentStep();
   }
 
@@ -162,20 +105,28 @@ class FlowController extends ChangeNotifier {
   }
 
   int get currentIndex => _currentIndex;
-  bool get isLastStep => _currentIndex == steps.length - 1;
   bool get canGoBack => _currentIndex > 0;
-  bool get canProceed =>
-      currentStep.canProceed == null || currentStep.canProceed!();
-  bool get canGoForward => canProceed && !isLastStep;
+  bool get canGoForward => _currentIndex < steps.length - 1;
 
   FlowStep get currentStep => steps[_currentIndex];
 
+  Future<bool> canProceedToNextStep() async {
+    if (currentStep.canProceed == null) return true;
+    try {
+      return await currentStep.canProceed!();
+    } catch (e) {
+      print('Error in canProceed: $e');
+      return false; // Handle errors gracefully
+    }
+  }
+
   Future<void> goToNext() async {
-    currentStep.onNext?.call();
-    _currentIndex++;
-    _subscribeToCurrentStep();
-    notifyListeners();
-    if (onStepChanged != null) onStepChanged!(_currentIndex);
+    if (canGoForward && await canProceedToNextStep()) {
+      currentStep.onNext?.call();
+      _currentIndex++;
+      _subscribeToCurrentStep();
+      notifyListeners();
+    }
   }
 
   void goBack() {
@@ -184,7 +135,6 @@ class FlowController extends ChangeNotifier {
       _currentIndex--;
       _subscribeToCurrentStep();
       notifyListeners();
-      if (onStepChanged != null) onStepChanged!(_currentIndex);
     }
   }
 
@@ -198,42 +148,19 @@ class FlowController extends ChangeNotifier {
   }
 }
 
+
 Future<bool> showFlow({
   required BuildContext context,
   required List<FlowStep> steps,
   bool showProgressIndicator = true,
-  int initialIndex = 0,
-  StepChangedCallback? onStepChanged,
-  void Function(int lastIndex)? onDismiss,
 }) async {
-  // Store a global navigator key that can be used across the app
-  // This provides a more stable context that won't be invalidated during transitions
-  final navigatorContext = Navigator.of(context, rootNavigator: true).context;
-
-  final controller = FlowController(
-    steps,
-    initialIndex: initialIndex,
-    onStepChanged: onStepChanged,
-  );
+  final controller = FlowController(steps);
   bool completed = false;
 
-  // Check if original context is still valid after the delay
-  if (!context.mounted) {
-    // Use navigator context as fallback if the original context is gone
-    Logger.d(
-        'Original context unmounted during flow transition, using navigator context');
-  }
-
-  // Use the navigatorContext which is more stable during transitions
-  final contextToUse = context.mounted ? context : navigatorContext;
-
-  if (!contextToUse.mounted) return false;
-
   await sheet(
-    context: contextToUse,
+    context: context,
     title: null,
     takeUpScreen: true,
-    useRootNavigator: true,
     body: ChangeNotifierProvider.value(
       value: controller,
       child: Consumer<FlowController>(
@@ -259,10 +186,9 @@ Future<bool> showFlow({
                         fontSize: 32,
                         fontWeight: FontWeight.bold,
                         color: Colors.black,
-                        height: 1.2,
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     Text(
                       currentStep.description,
                       style: const TextStyle(
@@ -275,35 +201,58 @@ Future<bool> showFlow({
                 ),
               ),
               Expanded(
-                child: Padding(
-                  padding: EdgeInsets.zero,
-                  child: currentStep.canScroll
-                      ? SingleChildScrollView(
-                          child: currentStep.content,
-                        )
-                      : currentStep.content,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    return SingleChildScrollView(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight - 120, // Account for bottom padding and button
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.zero,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              currentStep.content,
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(0, 16, 0, 24),
-                child: FullWidthButton(
-                  text: 'Next',
-                  borderRadius: 6,
-                  fontSize: 16,
-                  textColor: Colors.white,
-                  backgroundColor: controller.canProceed
-                      ? AppColors.primaryColor
-                      : Colors.grey,
-                  fontWeight: FontWeight.w600,
-                  onPressed: () async {
-                    if (controller.canGoForward) {
-                      await controller.goToNext();
-                    } else if (controller.isLastStep) {
-                      // Use a context that's guaranteed to be available
-                      Navigator.of(context, rootNavigator: true).pop();
-                      completed = true;
-                    }
-                  },
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      if (controller.canGoForward) {
+                        await controller.goToNext();
+                      } else {
+                        Navigator.pop(context);
+                        completed = true;
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      elevation: 0,
+                      padding: EdgeInsets.zero,
+                    ),
+                    child: Text(
+                      'Next',
+                      style: AppTypography.bodySemibold.copyWith(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -313,9 +262,6 @@ Future<bool> showFlow({
     ),
   );
 
-  if (onDismiss != null) {
-    onDismiss(controller.currentIndex);
-  }
   controller.dispose();
   return completed;
 }

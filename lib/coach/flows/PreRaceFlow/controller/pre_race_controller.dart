@@ -1,78 +1,67 @@
-import 'package:xceleration/core/utils/logger.dart';
-
-import '../../../../core/utils/database_helper.dart';
 import '../../controller/flow_controller.dart';
 import '../../model/flow_model.dart';
 import 'package:flutter/material.dart';
-import '../../../../core/utils/enums.dart';
+import '../../../runners_management_screen/screen/runners_management_screen.dart';
+import '../../../../utils/enums.dart';
 import '../../../../core/services/device_connection_service.dart';
-import '../../../../core/utils/encode_utils.dart' as encode_utils;
-import '../steps/review_runners/review_runners_step.dart';
-import '../steps/share_runners/share_runners_step.dart';
-import '../steps/flow_complete/pre_race_flow_complete.dart';
+import '../../../../core/components/device_connection_widget.dart';
+import '../../../../utils/database_helper.dart';
 
 class PreRaceController {
   final int raceId;
-  late ReviewRunnersStep _reviewRunnersStep;
-  late ShareRunnersStep _shareRunnersStep;
-  late PreRaceFlowCompleteStep _preRaceFlowCompleteStep;
-  int? _lastStepIndex;
+  PreRaceController({required this.raceId});
 
-  DevicesManager devices = DeviceConnectionService.createDevices(
-    DeviceName.coach,
-    DeviceType.advertiserDevice,
-    data: '',
-  );
-
-  PreRaceController({required this.raceId}) {
-    _initializeSteps();
-  }
-
-  void _initializeSteps() {
-    _reviewRunnersStep = ReviewRunnersStep(
-      raceId: raceId,
-      onNext: () async {
-        // DEBUG: Log runners loaded for this race
-        final runners = await DatabaseHelper.instance.getRaceRunners(raceId);
-        Logger.d(
-            'PRE-RACE DEBUG: Runners for raceId=raceId: count=${runners.length}');
-        for (var r in runners) {
-          Logger.d(
-              'PRE-RACE DEBUG: Runner: bib=${r.bib}, name=${r.name}, school=${r.school}, grade=${r.grade}');
-        }
-        final encoded = await encode_utils.getEncodedRunnersData(raceId);
-        Logger.d(
-            'PRE-RACE DEBUG: Encoded runners data length: ${encoded.length}');
-        if (encoded == '') {
-          Logger.e('Failed to encode runners data');
-          return;
-        }
-        devices.bibRecorder!.data = encoded;
-      },
+  Map<DeviceName, Map<String, dynamic>> otherDevices = DeviceConnectionService.createOtherDeviceList(
+      DeviceName.coach,
+      DeviceType.advertiserDevice,
+      data: '',
     );
-    _shareRunnersStep = ShareRunnersStep(devices: devices);
-    _preRaceFlowCompleteStep = PreRaceFlowCompleteStep();
-  }
 
-  Future<bool> showPreRaceFlow(
-      BuildContext context, bool showProgressIndicator) {
-    final int startIndex = _lastStepIndex ?? 0;
+  Future<bool> showPreRaceFlow(BuildContext context, bool showProgressIndicator) {
     return showFlow(
       context: context,
       showProgressIndicator: showProgressIndicator,
-      steps: _getSteps(context),
-      initialIndex: startIndex,
-      onDismiss: (lastIndex) {
-        _lastStepIndex = lastIndex;
-      },
+      steps: _getSteps(),
     );
   }
-
-  List<FlowStep> _getSteps(BuildContext context) {
+  List<FlowStep> _getSteps() {
     return [
-      _reviewRunnersStep,
-      _shareRunnersStep,
-      _preRaceFlowCompleteStep,
+      FlowStep(
+        title: 'Review Runners',
+        description: 'Make sure all runner information is correct before the race starts. You can make any last-minute changes here.',
+        content: Column(
+          children: [
+            RunnersManagementScreen(
+              raceId: raceId, 
+              showHeader: false, 
+              onBack: null, 
+            )
+          ]
+        ),
+        canProceed: () async => true,
+        onNext: () async {
+          final encoded = await DatabaseHelper.instance.getEncodedRunnersData(raceId);
+          otherDevices[DeviceName.bibRecorder]!['data'] = encoded;
+        },
+      ),
+      FlowStep(
+        title: 'Share Runners',
+        description: 'Share the runners with the bib recorders phone before starting the race.',
+        content: Center(
+          child: deviceConnectionWidget(
+            DeviceName.coach,
+            DeviceType.advertiserDevice,
+            otherDevices,
+          )
+        ),
+        canProceed: () async => true,
+      ),
+      FlowStep(
+        title: 'Ready to Start!',
+        description: 'The race is ready to begin. Click Next once the race is finished to begin the post-race flow.',
+        content: SizedBox.shrink(),
+        canProceed: () async => true,
+      ),
     ];
   }
 }

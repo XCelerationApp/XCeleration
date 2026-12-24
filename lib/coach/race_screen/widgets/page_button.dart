@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/typography.dart';
-import 'package:xceleration/core/utils/color_utils.dart';
 
 class PageButton extends StatelessWidget {
   final String title;
   final String iconName;
   final VoidCallback onPressed;
-
+  
   const PageButton({
     super.key,
     required this.title,
@@ -40,7 +39,7 @@ class PageButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           boxShadow: [
             BoxShadow(
-              color: ColorUtils.withOpacity(Colors.black, 0.05),
+              color: Colors.black.withOpacity(0.05),
               blurRadius: 10,
               offset: const Offset(0, 2),
             ),
@@ -54,8 +53,7 @@ class PageButton extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               title,
-              style: AppTypography.bodySemibold
-                  .copyWith(color: Colors.blueGrey[800]),
+              style: AppTypography.bodySemibold.copyWith(color: Colors.blueGrey[800]),
               textAlign: TextAlign.center,
             ),
           ],
