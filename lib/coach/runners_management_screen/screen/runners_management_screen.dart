@@ -2,11 +2,10 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter/services.dart';
-import 'package:xcelerate/coach/race_screen/widgets/runner_record.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/components/dialog_utils.dart';
 import '../../../utils/sheet_utils.dart';
-import '../../../core/components/textfield_utils.dart';
+import '../../../utils/textfield_utils.dart';
 import '../../../utils/database_helper.dart';
 import '../../../utils/file_processing.dart';
 
@@ -18,57 +17,57 @@ class Team {
   Team({required this.name, required this.color});
 }
 
-// class Runner {
-//   final String name;
-//   final int grade;
-//   final String school;
-//   final String bibNumber;
-//   final int? runnerId;
-//   final int? raceRunnerId;
+class Runner {
+  final String name;
+  final int grade;
+  final String school;
+  final String bibNumber;
+  final int? runnerId;
+  final int? raceRunnerId;
 
-//   Runner({
-//     required this.name,
-//     required this.grade,
-//     required this.school,
-//     required this.bibNumber,
-//     this.runnerId,
-//     this.raceRunnerId,
-//   });
+  Runner({
+    required this.name,
+    required this.grade,
+    required this.school,
+    required this.bibNumber,
+    this.runnerId,
+    this.raceRunnerId,
+  });
 
-//   Map<String, dynamic> toMap() => {
-//     'name': name,
-//     'grade': grade,
-//     'school': school,
-//     'bib_number': bibNumber,
-//     if (runnerId != null) 'runner_id': runnerId,
-//     if (raceRunnerId != null) 'runner_id': raceRunnerId,
-//   };
+  Map<String, dynamic> toMap() => {
+    'name': name,
+    'grade': grade,
+    'school': school,
+    'bib_number': bibNumber,
+    if (runnerId != null) 'runner_id': runnerId,
+    if (raceRunnerId != null) 'race_runner_id': raceRunnerId,
+  };
 
-//   factory Runner.fromMap(Map<String, dynamic> map) => Runner(
-//     name: map['name'],
-//     grade: map['grade'],
-//     school: map['school'],
-//     bibNumber: map['bib_number'],
-//     runnerId: map['runner_id'],
-//     raceRunnerId: map['runner_id'],
-//   );
+  factory Runner.fromMap(Map<String, dynamic> map) => Runner(
+    name: map['name'],
+    grade: map['grade'],
+    school: map['school'],
+    bibNumber: map['bib_number'],
+    runnerId: map['runner_id'],
+    raceRunnerId: map['race_runner_id'],
+  );
 
-//   Runner copyWith({
-//     String? name,
-//     int? grade,
-//     String? school,
-//     String? bibNumber,
-//   }) {
-//     return Runner(
-//       name: name ?? this.name,
-//       grade: grade ?? this.grade,
-//       school: school ?? this.school,
-//       bibNumber: bibNumber ?? this.bibNumber,
-//       runnerId: runnerId,
-//       raceRunnerId: raceRunnerId,
-//     );
-//   }
-// }
+  Runner copyWith({
+    String? name,
+    int? grade,
+    String? school,
+    String? bibNumber,
+  }) {
+    return Runner(
+      name: name ?? this.name,
+      grade: grade ?? this.grade,
+      school: school ?? this.school,
+      bibNumber: bibNumber ?? this.bibNumber,
+      runnerId: runnerId,
+      raceRunnerId: raceRunnerId,
+    );
+  }
+}
 
 // Components
 class RunnerTextField extends StatelessWidget {
@@ -110,7 +109,7 @@ class RunnerTextField extends StatelessWidget {
 }
 
 class RunnerListItem extends StatefulWidget {
-  final RunnerRecord runner;
+  final Runner runner;
   final Function(String) onActionSelected;
   final List<Team> teamData;
 
@@ -132,7 +131,7 @@ class _RunnerListItemState extends State<RunnerListItem> {
     final bibColor = team != null ? team.color : AppColors.mediumColor;
     
     return Slidable(
-      key: Key(widget.runner.bib),
+      key: Key(widget.runner.bibNumber),
       endActionPane: ActionPane(
         motion: const ScrollMotion(),
         children: [
@@ -199,7 +198,7 @@ class _RunnerListItemState extends State<RunnerListItem> {
                       flex: 2,
                       child: Center(
                         child: Text(
-                          widget.runner.bib,
+                          widget.runner.bibNumber,
                           style: TextStyle(
                             color: bibColor,
                             fontSize: 16,
@@ -238,117 +237,60 @@ class SearchBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.zero,
-      child: Row(
+    return Row(
         children: [
           Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    spreadRadius: 1,
-                    blurRadius: 3,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-              ),
               child: TextField(
                 controller: controller,
                 decoration: InputDecoration(
-                  hintText: 'Search',
-                  hintStyle: TextStyle(color: AppColors.mediumColor.withOpacity(0.7)),
-                  prefixIcon: Icon(Icons.search, color: AppColors.primaryColor.withOpacity(0.8)),
-                  fillColor: Colors.white,
-                  filled: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: AppColors.lightColor),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: AppColors.primaryColor, width: 1.5),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: AppColors.lightColor),
-                  ),
-                ),
-                onChanged: onSearchChanged,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
+              hintText: 'Search',
+              border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    spreadRadius: 1,
-                    blurRadius: 3,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-                border: Border.all(color: AppColors.lightColor),
+                borderSide: const BorderSide(color: Color(0xFF606060)),
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: searchAttribute,
-                    onChanged: onAttributeChanged,
-                    items: ['Bib Number', 'Name', 'Grade', 'School']
-                        .map((value) => DropdownMenuItem(
-                          value: value, 
-                          child: Text(value, 
-                            style: TextStyle(
-                              color: AppColors.darkColor,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ))
-                        .toList(),
-                    icon: const Icon(Icons.arrow_drop_down, color: AppColors.navBarColor),
-                    iconSize: 30,
-                    isExpanded: true,
-                    focusColor: AppColors.backgroundColor,
-                    style: TextStyle(color: AppColors.darkColor, fontSize: 14),
-                  ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: AppColors.primaryColor),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: AppColors.navBarColor),
                 ),
+              ),
+            onChanged: onSearchChanged,
+            ),
+          ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: AppColors.navBarColor),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: DropdownButton<String>(
+                value: searchAttribute,
+                onChanged: onAttributeChanged,
+                items: ['Bib Number', 'Name', 'Grade', 'School']
+                    .map((value) => DropdownMenuItem(value: value, child: Text(value)))
+                    .toList(),
+                icon: const Icon(Icons.arrow_drop_down, color: AppColors.navBarColor),
+                iconSize: 30,
+                isExpanded: true,
+                focusColor: AppColors.backgroundColor,
+                underline: const SizedBox(),
+                style: const TextStyle(color: AppColors.navBarColor, fontSize: 16),
               ),
             ),
           ),
-          const SizedBox(width: 6),
-          Container(
-            height: 48,
-            width: 48,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  spreadRadius: 1,
-                  blurRadius: 3,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-              border: Border.all(color: AppColors.lightColor),
-            ),
-            child: IconButton(
-              icon: Icon(Icons.delete_outline, color: AppColors.redColor),
-              tooltip: 'Delete All Runners',
-              onPressed: onDeleteAll,
-            ),
+        ),
+          IconButton(
+          icon: const Icon(Icons.delete),
+          tooltip: 'Delete All Runners',
+            onPressed: onDeleteAll,
           ),
         ],
-      ),
     );
   }
 }
@@ -359,21 +301,6 @@ class RunnersManagementScreen extends StatefulWidget {
   final VoidCallback? onBack;
   final VoidCallback? onContentChanged;
   final bool? showHeader;
-
-  // Add a static method that can be called from outside
-  static Future<bool> checkMinimumRunnersLoaded(int raceId) async {
-    final runners = await DatabaseHelper.instance.getRaceRunners(raceId);
-    final teamRunners = <String, int>{};
-    
-    // Count runners per team
-    for (final runner in runners) {
-      final team = runner.school;
-      teamRunners[team] = (teamRunners[team] ?? 0) + 1;
-    }
-    
-    // Check if each team has more than 5 runners
-    return teamRunners.values.every((count) => count >= 1);
-  }
 
   const RunnersManagementScreen({
     super.key,
@@ -388,8 +315,8 @@ class RunnersManagementScreen extends StatefulWidget {
 }
 
 class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
-  List<RunnerRecord> _runners = [];
-  List<RunnerRecord> _filteredRunners = [];
+  List<Runner> _runners = [];
+  List<Runner> _filteredRunners = [];
   final List<Team> _teams = [];
   bool _isLoading = true;
   bool _showHeader = true;
@@ -460,7 +387,7 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
   Future<void> _loadRunners() async {
     final runners = await DatabaseHelper.instance.getRaceRunners(widget.raceId);
     setState(() {
-      _runners = runners;
+      _runners = runners.map(Runner.fromMap).toList();
       _filteredRunners = _runners;
       _sortRunners();
     });
@@ -482,7 +409,7 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
       } else {
         _filteredRunners = _runners.where((runner) {
           final value = switch (_searchAttribute) {
-            'Bib Number' => runner.bib,
+            'Bib Number' => runner.bibNumber,
             'Name' => runner.name.toLowerCase(),
             'Grade' => runner.grade.toString(),
             'School' => runner.school.toLowerCase(),
@@ -493,7 +420,7 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
     }});
   }
 
-  Future<void> _handleRunnerAction(String action, RunnerRecord runner) async {
+  Future<void> _handleRunnerAction(String action, Runner runner) async {
     switch (action) {
       case 'Edit':
         await _showRunnerSheet(
@@ -515,8 +442,8 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
     }
   }
 
-  Future<void> _deleteRunner(RunnerRecord runner) async {
-    await DatabaseHelper.instance.deleteRaceRunner(widget.raceId, runner.bib);
+  Future<void> _deleteRunner(Runner runner) async {
+    await DatabaseHelper.instance.deleteRaceRunner(widget.raceId, runner.bibNumber);
     await _loadRunners();
   }
 
@@ -596,57 +523,36 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
 
   // UI Building Methods
   Widget _buildActionButtons() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 8.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _buildActionButton(
             'Add Runner',
-            icon: Icons.person_add_alt_1,
             onPressed: () => _showRunnerSheet(context: context, runner: null),
           ),
           _buildActionButton(
-            'Load Runners',
-            icon: Icons.table_chart,
+            'Load Spreadsheet',
             onPressed: _handleSpreadsheetLoad,
           ),
         ],
-      ),
     );
   }
 
-  Widget _buildActionButton(String text, {required VoidCallback onPressed, IconData? icon}) {
+  Widget _buildActionButton(String text, {required VoidCallback onPressed}) {
     return ElevatedButton(
       onPressed: onPressed,
       style: ElevatedButton.styleFrom(
-        fixedSize: const Size(160, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        fixedSize: const Size(115, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         backgroundColor: AppColors.primaryColor,
-        foregroundColor: Colors.white,
-        elevation: 2,
-        shadowColor: AppColors.primaryColor.withOpacity(0.5),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
         ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 18, color: Colors.white),
-            const SizedBox(width: 6),
-          ],
-          Text(
-            text,
-            style: const TextStyle(
-              fontSize: 14, 
-              fontWeight: FontWeight.w500,
-              color: Colors.white,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 14, color: Colors.white),
+        textAlign: TextAlign.center,
       ),
     );
   }
@@ -668,51 +574,22 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
 
   Widget _buildRunnersList() {
     if (_isLoading) {
-      return Center(
-        child: CircularProgressIndicator(
-          valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryColor),
-        ),
-      );
+      return const Center(child: CircularProgressIndicator());
     }
 
     if (_filteredRunners.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.person_off_outlined,
-              size: 48,
-              color: AppColors.mediumColor.withOpacity(0.6),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              _searchController.text.isEmpty
-                  ? 'No Runners Added'
-                  : 'No runners found',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w500,
-                color: AppColors.mediumColor,
-              ),
-            ),
-            if (_searchController.text.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Try adjusting your search',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: AppColors.mediumColor.withOpacity(0.7),
-                ),
-              ),
-            ],
-          ],
+        child: Text(
+          _searchController.text.isEmpty
+              ? 'No Runners'
+              : 'No runners found',
+          style: const TextStyle(fontSize: 24),
         ),
       );
     }
 
     // Group runners by school
-    final groupedRunners = <String, List<RunnerRecord>>{};
+    final groupedRunners = <String, List<Runner>>{};
     for (var runner in _filteredRunners) {
       if (!groupedRunners.containsKey(runner.school)) {
         groupedRunners[runner.school] = [];
@@ -723,87 +600,45 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
     // Sort schools alphabetically
     final sortedSchools = groupedRunners.keys.toList()..sort();
 
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
-      child: ListView.builder(
-        shrinkWrap: true,
-        physics: const BouncingScrollPhysics(),
-        itemCount: sortedSchools.length,
-        itemBuilder: (context, index) {
-          final school = sortedSchools[index];
-          final schoolRunners = groupedRunners[school]!;
-          final team = _teams.firstWhereOrNull((team) => team.name == school);
-          final schoolColor = team != null ? team.color : Colors.blueGrey[400];
+    return ListView.builder(
+      shrinkWrap: true,
+      itemCount: sortedSchools.length,
+      itemBuilder: (context, index) {
+        final school = sortedSchools[index];
+        final schoolRunners = groupedRunners[school]!;
+        final team = _teams.firstWhereOrNull((team) => team.name == school);
+        final schoolColor = team != null ? team.color : Colors.blueGrey[300];
 
-          return AnimatedOpacity(
-            opacity: 1.0,
-            duration: Duration(milliseconds: 300 + (index * 50)),
-            curve: Curves.easeInOut,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Divider(height: 1, thickness: 1, color: Colors.grey),
-                Container(
-                  decoration: BoxDecoration(
-                    color: schoolColor?.withAlpha((0.12 * 255).round()) ?? Colors.grey.withAlpha((0.12 * 255).round()),
-                    borderRadius: const BorderRadius.only(
-                      topRight: Radius.circular(12),
-                      bottomRight: Radius.circular(12),
-                    ),
-                  ),
-                  margin: const EdgeInsets.only(right: 16.0),
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.school,
-                        size: 18,
-                        color: schoolColor,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        school,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: schoolColor,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: schoolColor?.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          '${schoolRunners.length}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: schoolColor,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Divider(height: 1, thickness: 1, color: Colors.grey),
+            Container(
+              color: schoolColor?.withAlpha((0.1 * 255).round()) ?? Colors.grey.withAlpha((0.1 * 255).round()),
+              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+              child: Text(
+                school,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: schoolColor,
                 ),
-                ...schoolRunners.map((runner) => RunnerListItem(
-                  runner: runner,
-                  teamData: _teams,
-                  onActionSelected: (action) => _handleRunnerAction(action, runner),
-                )),
-              ],
+              ),
             ),
-          );
-        },
-      ),
+            ...schoolRunners.map((runner) => RunnerListItem(
+              runner: runner,
+              teamData: _teams,
+              onActionSelected: (action) => _handleRunnerAction(action, runner),
+            )),
+          ],
+        );
+      },
     );
   }
   // Dialog and Action Methods
   Future<void> _showRunnerSheet({
     required BuildContext context,
-    RunnerRecord? runner,
+    Runner? runner,
   }) async {
     final title = runner == null ? 'Add Runner' : 'Edit Runner';
     String? nameError;
@@ -818,7 +653,7 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
       _nameController?.text = runner.name;
       _gradeController?.text = runner.grade.toString();
       _schoolController?.text = runner.school;
-      _bibController?.text = runner.bib;
+      _bibController?.text = runner.bibNumber;
     }
 
     try {
@@ -945,25 +780,16 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
                   ),
                 ),
                 onPressed: () async {
-                  print('pressed');
-                  print('schoolError: $schoolError');
-                  print('bibError: $bibError');
-                  print('gradeError: $gradeError');
-                  print('nameError: $nameError');
-                  print('_nameController!.text: ${_nameController!.text}');
-                  print('_gradeController!.text: ${_gradeController!.text}');
-                  print('_schoolController!.text: ${_schoolController!.text}');
-                  print('_bibController!.text: ${_bibController!.text}');
                   if (schoolError != null || bibError != null || gradeError != null || nameError != null || _nameController!.text.isEmpty || _gradeController!.text.isEmpty || _schoolController!.text.isEmpty || _bibController!.text.isEmpty) return;
                   try {
-                    final newRunner = RunnerRecord(
+                    final newRunner = Runner(
                       name: _nameController!.text,
                       grade: int.tryParse(_gradeController!.text) ?? 0,
                       school: _schoolController!.text,
-                      bib: _bibController!.text,
-                      raceId: widget.raceId,
+                      bibNumber: _bibController!.text,
+                      runnerId: runner?.runnerId,
+                      raceRunnerId: runner?.raceRunnerId,
                     );
-                    print('newRunner: ${newRunner.toMap()}');
 
                     await _handleRunnerSubmission(newRunner);
                     if (context.mounted) {
@@ -1000,29 +826,28 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
     }
   }
 
-  Future<void> _handleRunnerSubmission(RunnerRecord runner) async {
+  Future<void> _handleRunnerSubmission(Runner runner) async {
     try {
       dynamic existingRunner;
-      existingRunner = await DatabaseHelper.instance.getRaceRunnerByBib(widget.raceId, runner.bib);
-      print('existingRunner: $existingRunner');
+      existingRunner = await DatabaseHelper.instance.getRaceRunnerByBib(widget.raceId, runner.bibNumber);
 
       if (existingRunner != null) {
         // If we're updating the same runner (same ID), just update
-        if (existingRunner['runner_id'] == runner.runnerId) {
+        if (existingRunner['race_runner_id'] == runner.raceRunnerId) {
           await _updateRunner(runner);
         } else {
           if (!mounted) return;
           // If a different runner exists with this bib, ask for confirmation
           final shouldOverwrite = await DialogUtils.showConfirmationDialog(
-            context,
-            title: 'Overwrite Runner',
-            content: 'A runner with bib number ${runner.bib} already exists. Do you want to overwrite it?',
-          );
-
-          if (!shouldOverwrite) return;
-          
-          await DatabaseHelper.instance.deleteRaceRunner(widget.raceId, runner.bib);
-          await _insertRunner(runner);
+          context,
+          title: 'Overwrite Runner',
+          content: 'A runner with bib number ${runner.bibNumber} already exists. Do you want to overwrite it?',
+        );
+        
+        if (!shouldOverwrite) return;
+        
+        await DatabaseHelper.instance.deleteRaceRunner(widget.raceId, runner.bibNumber);
+        await _insertRunner(runner);
         }
       } else {
         await _insertRunner(runner);
@@ -1037,13 +862,19 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
     }
   }
 
-  Future<void> _insertRunner(RunnerRecord runner) async {
-    print('Inserting runner: ${runner.toMap()}');
-    await DatabaseHelper.instance.insertRaceRunner(runner);
+  Future<void> _insertRunner(Runner runner) async {
+    final map = runner.toMap()..['race_id'] = widget.raceId;
+    await DatabaseHelper.instance.insertRaceRunner(map);
+    // }
   }
 
-  Future<void> _updateRunner(RunnerRecord runner) async {
-    await DatabaseHelper.instance.updateRaceRunner(runner);
+  Future<void> _updateRunner(Runner runner) async {
+    // if (widget.isTeam) {
+    //   await DatabaseHelper.instance.updateTeamRunner(runner.toMap());
+    // } else {
+      final map = runner.toMap()..['race_id'] = widget.raceId;
+      await DatabaseHelper.instance.updateRaceRunner(map);
+    // }
   }
 
   Future<void> _confirmDeleteAllRunners(BuildContext context) async {
@@ -1095,140 +926,47 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
   Future<bool?> _showSpreadsheetLoadSheet(BuildContext context) async {
     return await sheet(
       context: context,
-      title: 'Import Runners',
-      titleSize: 24,
-      body: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 0),
+      title: 'Load Runners from Spreadsheet',
+      titleSize: 20,
+      body:  Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // Icon
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                color: AppColors.primaryColor.withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.file_upload_outlined,
-                size: 40,
-                color: AppColors.primaryColor,
-              ),
-            ),
-            const SizedBox(height: 24), // Adjusted spacing for balance
-            
-            // Description text
-            Text(
-              'Import your runners from a CSV or Excel spreadsheet to quickly set up your race.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 16,
-                color: Colors.grey[700],
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 24), // Adjusted spacing for balance
-            
-            // See Example button - with rounded corners and shadow
+            const SizedBox(height: 8),
             ElevatedButton(
               onPressed: () async => await _showSampleSpreadsheet(),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: AppColors.primaryColor,
-                elevation: 0,
-                // shadowColor: Colors.black.withOpacity(0.1),
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(30),
-                  side: BorderSide(
-                    color: AppColors.primaryColor,
-                    width: 1,
-                  ),
-                ),
-                minimumSize: const Size(double.infinity, 56), // Full width button
+                backgroundColor: AppColors.primaryColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+                fixedSize: const Size(225, 75),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.description_outlined, size: 24, color: AppColors.primaryColor), // Ensuring color consistency
-                  const SizedBox(width: 12),
-                  Text(
-                    'See Example Format',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primaryColor, // Ensuring color consistency
-                    ),
-                  ),
-                ],
-              ),
+              child: const Text('See Example', style: TextStyle(fontSize: 24)),  
             ),
-            const SizedBox(height: 24), // Adjusted spacing for balance
-            
-            // Action Buttons
+            const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                // Cancel Button
-                Expanded(
-                  child: TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
-                        side: BorderSide(
-                          color: Colors.grey[600]!, // Adding subtle border
-                          width: 1,
-                        ),
-                      ),
-                      minimumSize: const Size(double.infinity, 56), // Full width button
-                    ),
-                    child: Text(
-                      'Cancel',
-                      style: TextStyle(
-                        color: Colors.grey[700],
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text(
+                    'Cancel',
+                    style: TextStyle(
+                      color: AppColors.primaryColor,
+                      fontSize: 24,
                     ),
                   ),
                 ),
-                const SizedBox(width: 16),
-                
-                // Import Button
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryColor,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      minimumSize: const Size(double.infinity, 56), // Full width button
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.cloud_upload_outlined, size: 20, color: Colors.white), // Ensuring color consistency
-                        const SizedBox(width: 8),
-                        Text(
-                          'Import Now',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white, // Ensuring color consistency
-                          ),
-                        ),
-                      ],
-                    ),
+                ElevatedButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+                    fixedSize: const Size(175, 50),
                   ),
+                  child: const Text('Load', style: TextStyle(fontSize: 24)),  
                 ),
               ],
             ),
@@ -1241,12 +979,12 @@ class _RunnersManagementScreenState extends State<RunnersManagementScreen> {
   Future<void> _handleSpreadsheetLoad() async {
     final confirmed = await _showSpreadsheetLoadSheet(context);
     if (confirmed == null || !confirmed) return;
-    final List<RunnerRecord> runnerData = await processSpreadsheet(widget.raceId, false);
+    final runnerData = await processSpreadsheet(widget.raceId, false);
     final overwriteRunners = [];
     for (final runner in runnerData) {
       dynamic existingRunner;
-      existingRunner = await DatabaseHelper.instance.getRaceRunnerByBib(widget.raceId, runner.bib);
-      if (existingRunner != null && runner.bib == existingRunner.bib && runner.name == existingRunner.name && runner.school == existingRunner.school && runner.grade == existingRunner.grade) continue;
+      existingRunner = await DatabaseHelper.instance.getRaceRunnerByBib(widget.raceId, runner['bib_number']);
+      if (existingRunner != null && runner['bib_number'] == existingRunner['bib_number'] && runner['name'] == existingRunner['name'] && runner['school'] == existingRunner['school'] && runner['grade'] == existingRunner['grade']) continue;
 
       if (existingRunner != null) {
         overwriteRunners.add(runner);

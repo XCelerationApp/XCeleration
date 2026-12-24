@@ -76,13 +76,11 @@ flutter_native_splash:
   android_12:
     image: assets/icon/icon.png
     icon_background_color: "#FF5722"
-  
-  # Splash screen configuration with better styling
-  android_gravity: center
-  ios_content_mode: center
+    
+  # Splash screen configuration
   fullscreen: true
-  
-  # Keep splash screen longer to ensure smooth transition
+  image_dark: assets/icon/icon.png
+  color_dark: "#FF5722"
   android: true
   ios: true
   web: false

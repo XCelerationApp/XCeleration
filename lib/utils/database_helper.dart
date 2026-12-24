@@ -1,13 +1,8 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
-import 'package:xcelerate/coach/merge_conflicts_screen/model/timing_data.dart';
-import 'package:xcelerate/assistant/race_timer/timing_screen/model/timing_record.dart';
-import 'package:xcelerate/utils/enums.dart' show RecordType;
-import '../../../shared/models/race.dart';
+import 'dart:convert';
+import '../../models/race.dart';
 import 'package:flutter/foundation.dart';
-
-import '../coach/race_screen/widgets/runner_record.dart' show RunnerRecord;
-import '../coach/race_screen/model/race_result.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -28,7 +23,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: 2,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );
@@ -36,16 +31,16 @@ class DatabaseHelper {
 
   Future<void> _createDB(Database db, int version) async {
     // Create team runners table
-    // await db.execute('''
-    //   CREATE TABLE team_runners (
-    //     runner_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    //     name TEXT NOT NULL,
-    //     school TEXT,
-    //     grade INTEGER,
-    //     bib_number TEXT NOT NULL UNIQUE,
-    //     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    //   )
-    // ''');
+    await db.execute('''
+      CREATE TABLE team_runners (
+        runner_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        school TEXT,
+        grade INTEGER,
+        bib_number TEXT NOT NULL UNIQUE,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    ''');
 
     // Create races table
     await db.execute('''
@@ -66,7 +61,7 @@ class DatabaseHelper {
     // Create race runners table with updated structure
     await db.execute('''
       CREATE TABLE race_runners (
-        runner_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        race_runner_id INTEGER PRIMARY KEY AUTOINCREMENT,
         race_id INTEGER NOT NULL,
         bib_number TEXT NOT NULL,
         name TEXT NOT NULL,
@@ -82,121 +77,79 @@ class DatabaseHelper {
       CREATE TABLE race_results (
         result_id INTEGER PRIMARY KEY AUTOINCREMENT,
         race_id INTEGER NOT NULL,
-        runner_id INTEGER NOT NULL,
+        race_runner_id INTEGER NOT NULL,
         place INTEGER,
         finish_time TEXT,
         FOREIGN KEY (race_id) REFERENCES races(race_id)
-        FOREIGN KEY (runner_id) REFERENCES race_runners (runner_id)
       )
     ''');
 
-    // // Create race results data table
-    // await db.execute('''
-    //   CREATE TABLE race_results_data (
-    //     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    //     race_id INTEGER NOT NULL,
-    //     runner_id INTEGER NOT NULL,
-    //     finish_time INTEGER,
-    //     finish_position INTEGER,
-    //     team TEXT,
-    //     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    //     FOREIGN KEY (race_id) REFERENCES races (race_id),
-    //     FOREIGN KEY (runner_id) REFERENCES team_runners (runner_id)
-    //   )
-    // ''');
+    // Create race results data table
+    await db.execute('''
+      CREATE TABLE race_results_data (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        race_id INTEGER NOT NULL,
+        runner_id INTEGER NOT NULL,
+        finish_time INTEGER,
+        finish_position INTEGER,
+        team TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (race_id) REFERENCES races (race_id),
+        FOREIGN KEY (runner_id) REFERENCES team_runners (runner_id)
+      )
+    ''');
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // if (oldVersion < 2) {
-    //   // Create race results data table if it doesn't exist
-    //   await db.execute('''
-    //     CREATE TABLE IF NOT EXISTS race_results_data (
-    //       id INTEGER PRIMARY KEY AUTOINCREMENT,
-    //       race_id INTEGER NOT NULL,
-    //       runner_id INTEGER NOT NULL,
-    //       finish_time INTEGER,
-    //       finish_position INTEGER,
-    //       team TEXT,
-    //       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    //       FOREIGN KEY (race_id) REFERENCES races (race_id),
-    //       FOREIGN KEY (runner_id) REFERENCES team_runners (runner_id)
-    //     )
-    //   ''');
-    // }
-    
-    // Add version 3 upgrade to rename the column
-    if (oldVersion < 3) {
-      try {
-        // SQLite doesn't directly support column renaming in older versions
-        // We need to create a new table with the correct structure and copy data
-        
-        // 1. Create a temporary table with the new structure
-        await db.execute('''
-          CREATE TABLE race_runners_new (
-            runner_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            race_id INTEGER NOT NULL,
-            bib_number TEXT NOT NULL,
-            name TEXT NOT NULL,
-            school TEXT,
-            grade INTEGER,
-            FOREIGN KEY (race_id) REFERENCES races(race_id),
-            UNIQUE(race_id, bib_number)
-          )
-        ''');
-        
-        // 2. Copy data from the old table to the new one, mapping race_runner_id to runner_id
-        await db.execute('''
-          INSERT INTO race_runners_new (runner_id, race_id, bib_number, name, school, grade)
-          SELECT race_runner_id, race_id, bib_number, name, school, grade FROM race_runners
-        ''');
-        
-        // 3. Drop the old table
-        await db.execute('DROP TABLE race_runners');
-        
-        // 4. Rename the new table to the original name
-        await db.execute('ALTER TABLE race_runners_new RENAME TO race_runners');
-        
-        print("Successfully migrated race_runners table with renamed column");
-      } catch (e) {
-        print("Error during migration: $e");
-      }
+    if (oldVersion < 2) {
+      // Create race results data table if it doesn't exist
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS race_results_data (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          race_id INTEGER NOT NULL,
+          runner_id INTEGER NOT NULL,
+          finish_time INTEGER,
+          finish_position INTEGER,
+          team TEXT,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (race_id) REFERENCES races (race_id),
+          FOREIGN KEY (runner_id) REFERENCES team_runners (runner_id)
+        )
+      ''');
     }
   }
 
   // Team Runners Methods
-  Future<int> insertTeamRunner(RunnerRecord runner) async {
+  Future<int> insertTeamRunner(Map<String, dynamic> runner) async {
     final db = await instance.database;
-    return await db.insert('team_runners', runner.toMap(database: true));
+    return await db.insert('team_runners', runner);
   }
 
   // Update a team runner
-  Future<int> updateTeamRunner(RunnerRecord runner) async {
+  Future<int> updateTeamRunner(Map<String, dynamic> runner) async {
     final db = await instance.database;
     return await db.update(
       'team_runners',
-      runner.toMap(database: true),
+      runner,
       where: 'runner_id = ?',
-      whereArgs: [runner.runnerId],
+      whereArgs: [runner['runner_id']],
     );
   }
 
 
-  Future<List<RunnerRecord>> getAllTeamRunners() async {
+  Future<List<Map<String, dynamic>>> getAllTeamRunners() async {
     final db = await instance.database;
-    final List<Map<String, dynamic>> maps = await db.query('team_runners');
-    return List.generate(maps.length, (i) {
-      return RunnerRecord.fromMap(maps[i]);
-    });
+    return await db.query('team_runners');
   }
 
-  Future<RunnerRecord?> getTeamRunnerByBib(String bib) async {
+  Future<Map<String, dynamic>?> getTeamRunnerByBib(String bib) async {
     final db = await instance.database;
     final results = await db.query(
       'team_runners',
       where: 'bib_number = ?',
       whereArgs: [bib],
     );
-    return results.isNotEmpty ? RunnerRecord.fromMap(results.first) : null;
+    return results.isNotEmpty ? results.first : null;
   }
 
   
@@ -212,32 +165,41 @@ class DatabaseHelper {
 
 
   // Races Methods
-  Future<int> insertRace(Race race) async {
+  Future<int> insertRace(Map<String, dynamic> race) async {
     final db = await instance.database;
-    return await db.insert('races', race.toMap(database: true));
+    return await db.insert('races', race);
   }
   
-  Future<int> updateRace(Race race) async {
+  Future<int> updateRace(Map<String, dynamic> race) async {
     final db = await instance.database;
     return await db.update(
       'races',
-      race.toMap(database: true),
+      race,
       where: 'race_id = ?',
-      whereArgs: [race.raceId],
+      whereArgs: [race['race_id']],
     );
   }
 
-  Future<List<Race>> getAllRaces() async {
+  Future<List<dynamic>> getAllRaces({bool getState = true}) async {
     final db = await instance.database;
     final List<Map<String, dynamic>> maps = await db.query(
       'races',
       orderBy: 'race_date DESC',
     );
 
-    List<Race> result = [];
+    List<dynamic> result = [];
     
     for (var map in maps) {
-      result.add(Race.fromJson(map));
+      if (!getState) {
+        result.add(Race.fromJson(map));
+      } else {
+        final raceState = await getRaceState(map['race_id']);
+        result.add({
+          ...map,
+          'race': Race.fromJson(map),
+          'state': raceState,
+        });
+      }
     }
 
     return result;
@@ -257,37 +219,26 @@ class DatabaseHelper {
   }
 
   // Race Runners Methods
-  Future<int> insertRaceRunner(RunnerRecord runner) async {
+  Future<int> insertRaceRunner(Map<String, dynamic> runner) async {
     final db = await instance.database;
     return await db.insert(
       'race_runners',
-      runner.toMap(database: true),
+      runner,
       conflictAlgorithm: ConflictAlgorithm.replace, // Replace if bib number exists in race
     );
   }
 
-  Future<List<RunnerRecord>> getRaceRunners(int raceId) async {
+  Future<List<Map<String, dynamic>>> getRaceRunners(int raceId) async {
     final db = await instance.database;
-    final List<Map<String, dynamic>> maps = await db.query(
+    return await db.query(
       'race_runners',
       where: 'race_id = ?',
       whereArgs: [raceId],
       orderBy: 'bib_number',
     );
-    return maps.map((map) => RunnerRecord.fromMap(map)).toList();
   }
 
-  Future<String> getEncodedRunnersData(int raceId) async {
-    final runners = await getRaceRunners(raceId);
-    return runners.map((runner) => [
-      runner.bib,
-      runner.name,
-      runner.school,
-      runner.grade
-    ].join(',')).join(' ');
-  }
-
-  Future<RunnerRecord?> getRaceRunnerByBib(int raceId, String bibNumber) async {
+  Future<Map<String, dynamic>?> getRaceRunnerByBib(int raceId, String bibNumber) async {
     final db = await instance.database;
     final results = await db.query(
       'race_runners',
@@ -296,11 +247,11 @@ class DatabaseHelper {
     );
 
     final Map<String, dynamic>? runner = results.isNotEmpty ? results.first : null;
-    return runner == null ? null : RunnerRecord.fromMap(runner);
+    return runner;
   }
 
-  Future<List<RunnerRecord>> getRaceRunnersByBibs(int raceId, List<String> bibNumbers) async {
-    List<RunnerRecord> results = [];
+  Future<List<Map<String, dynamic>>> getRaceRunnersByBibs(int raceId, List<String> bibNumbers) async {
+    List<Map<String, dynamic>> results = [];
     for (int i = 0; i < bibNumbers.length; i++) {
       final runner = await getRaceRunnerByBib(raceId, bibNumbers[i]);
       if (runner == null) {
@@ -312,13 +263,13 @@ class DatabaseHelper {
   }
 
 
-  Future<void> updateRaceRunner(RunnerRecord runner) async {
+  Future<void> updateRaceRunner(Map<String, dynamic> runner) async {
     final db = await instance.database;
     await db.update(
       'race_runners',
-      runner.toMap(database: true),
-      where: 'runner_id = ?',
-      whereArgs: [runner.runnerId],
+      runner,
+      where: 'race_runner_id = ?',
+      whereArgs: [runner['race_runner_id']],
     );
   }
 
@@ -331,7 +282,7 @@ class DatabaseHelper {
     );
   }
 
-  Future<List<RunnerRecord>> searchRaceRunners(int raceId, String query, [String searchParameter = 'all']) async {
+  Future<List<Map<String, dynamic>>> searchRaceRunners(int raceId, String query, [String searchParameter = 'all']) async {
     final db = await instance.database;
     String whereClause;
     List<dynamic> whereArgs = [raceId, '%$query%'];
@@ -347,18 +298,18 @@ class DatabaseHelper {
       where: whereClause,
       whereArgs: whereArgs,
     );
-    return results.map((map) => RunnerRecord.fromMap(map)).toList();
+    return results;
   }
 
 
-  Future<void> insertRaceResult(RunnerRecord result) async {
+  Future<void> insertRaceResult(Map<String, dynamic> result) async {
     // Check if the runner exists in team runners or race runners
-    bool runnerExists = result.runnerId == null ? false : await _runnerExists(result.runnerId!);
+    bool runnerExists = await _runnerExists(result['race_runner_id']);
     final db = await instance.database;
 
     if (runnerExists) {
       // Insert into race_results
-      await db.insert('race_results', result.toMap());
+      await db.insert('race_results', result);
     } else {
       throw Exception('Runner does not exist in either database.');
     }
@@ -368,7 +319,7 @@ class DatabaseHelper {
     final db = await instance.database;
     // Check in race runners
     final raceRunnerCheck = await db.query('race_runners',
-        where: 'runner_id = ?', whereArgs: [raceRunnerId]);
+        where: 'race_runner_id = ?', whereArgs: [raceRunnerId]);
 
     // Check in team runners
     final teamRunnerCheck = await db.query('team_runners',
@@ -377,92 +328,73 @@ class DatabaseHelper {
     return raceRunnerCheck.isNotEmpty || teamRunnerCheck.isNotEmpty;
   }
 
-  // Future<void> insertRaceResults(List<RunnerRecord> results) async {
-  //   final db = await instance.database;
-  //   final batch = db.batch();
-  //   for (var result in results) {
-  //     debugPrint(result.toString());
-  //     batch.insert('race_results', result.toMap());
-  //   }
-  //   await batch.commit();
-  //   return;
-  // }
-
-  Future<void> insertRaceResults(List<RaceResult> results) async {
+  Future<void> insertRaceResults(List<Map<String, dynamic>> results) async {
     final db = await instance.database;
     final batch = db.batch();
     for (var result in results) {
-      batch.insert('race_results', result.toMap(database: true));
+      debugPrint(result.toString());
+      batch.insert('race_results', result);
     }
     await batch.commit();
     return;
   }
 
-  Future<List<TimingRecord>> getRaceResults(int raceId) async {
+  Future<List<Map<String, dynamic>>> getRaceResults(int raceId) async {
     final db = await instance.database;
-    
-    try {
-      // Use the correct column name runner_id instead of race_runner_id
-      final raceRunners = await db.rawQuery('''
-        SELECT 
-          rr.runner_id AS runner_id, 
-          rr.bib_number, 
-          rr.name, 
-          rr.school, 
-          rr.grade, 
-          r.place, 
-          r.finish_time
-        FROM race_results r
-        LEFT JOIN race_runners rr ON rr.runner_id = r.runner_id
-        WHERE rr.race_id = ?
-      ''', [raceId]);
-      
-      // final teamRunners = await db.rawQuery('''
-      //   SELECT 
-      //     sr.runner_id AS runner_id, 
-      //     sr.bib_number, 
-      //     sr.name, 
-      //     sr.school, 
-      //     sr.grade, 
-      //     r.place, 
-      //     r.finish_time
-      //   FROM race_results r
-      //   LEFT JOIN team_runners sr ON sr.runner_id = r.runner_id
-      //   WHERE r.race_id = ?
-      // ''', [raceId]);
+    final raceRunners = await db.rawQuery('''
+      SELECT 
+        rr.race_runner_id AS runner_id, 
+        rr.bib_number, 
+        rr.name, 
+        rr.school, 
+        rr.grade, 
+        r.place, 
+        r.finish_time
+      FROM race_results r
+      LEFT JOIN race_runners rr ON rr.race_runner_id = r.race_runner_id
+      WHERE rr.race_id = ?
+    ''', [raceId]);
 
-      if (raceId == 1) return raceRunners.map((r) => TimingRecord.fromMap(r, database: true)).toList();
-    } catch (e) {
-      print("Query error: $e");
-    }
-    
-    // Fallback to test data if query fails or for other race IDs
+    final teamRunners = await db.rawQuery('''
+      SELECT 
+        sr.runner_id AS runner_id, 
+        sr.bib_number, 
+        sr.name, 
+        sr.school, 
+        sr.grade, 
+        r.place, 
+        r.finish_time
+      FROM race_results r
+      LEFT JOIN team_runners sr ON sr.runner_id = r.race_runner_id
+      WHERE r.race_id = ?
+    ''', [raceId]);
+
+    if (raceId == 1) return [...raceRunners, ...teamRunners];
     return [
-      TimingRecord(
-        runnerId: 1,
-        bib: '1001',
-        name: 'John Doe',
-        school: 'Test School',
-        grade: 5,
-        place: 1,
-        elapsedTime: '5.00',
-      ),
-      TimingRecord(
-        runnerId: 2,
-        bib: '1002',
-        name: 'Jane Doe',
-        school: 'Test School',
-        grade: 5,
-        place: 2,
-        elapsedTime: '6.00',
-      ),
+      {
+        'runner_id': 1,
+        'bib_number': '1001',
+        'name': 'John Doe',
+        'school': 'Test School',
+        'grade': '5',
+        'place': 1,
+        'finish_time': '5.00',
+      },
+      {
+        'runner_id': 2,
+        'bib_number': '1002',
+        'name': 'Jane Doe',
+        'school': 'Test School',
+        'grade': '5',
+        'place': 2,
+        'finish_time': '6.00',
+      },
     ];
   }
 
-  Future<List<TimingRecord>> getAllResults() async {
+  Future<List<Map<String, dynamic>>> getAllResults() async {
     final db = await instance.database;
-    final results = await db.query('race_results');
-    return results.map((r) => TimingRecord.fromMap(r, database: true)).toList();
+    return await db.query('race_results');
   }
 
   Future<bool> checkIfRaceRunnersAreLoaded(int raceId, {race}) async {
@@ -477,7 +409,7 @@ class DatabaseHelper {
     // Check if each team has at least 2 runners (minimum for a race)
     final teamRunnerCounts = <String, int>{};
     for (final runner in raceRunners) {
-      final team = runner.school;
+      final team = runner['school'] as String;
       teamRunnerCounts[team] = (teamRunnerCounts[team] ?? 0) + 1;
     }
 
@@ -510,65 +442,56 @@ class DatabaseHelper {
   }
 
   // Save race results
-  Future<void> saveRaceResults(int raceId, TimingData timingData) async {
+  Future<void> saveRaceResults(int raceId, Map<String, dynamic> results) async {
     final db = await instance.database;
-
-    try {
-      // First, delete existing results for this race
-      await db.delete(
-        'race_results',
+    
+    // Convert results to JSON string for storage
+    final jsonResults = json.encode(results);
+    
+    // Check if results already exist
+    final existing = await db.query(
+      'race_results_data',
+      where: 'race_id = ?',
+      whereArgs: [raceId],
+    );
+    
+    if (existing.isEmpty) {
+      // Insert new results
+      await db.insert('race_results_data', {
+        'race_id': raceId,
+        'results_data': jsonResults,
+        'created_at': DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+      });
+    } else {
+      // Update existing results
+      await db.update(
+        'race_results_data',
+        {
+          'results_data': jsonResults,
+          'updated_at': DateTime.now().toIso8601String(),
+        },
         where: 'race_id = ?',
         whereArgs: [raceId],
       );
-      
-      // Then insert all the new results
-      final batch = db.batch();
-      for (final result in timingData.raceResults) {
-        batch.insert('race_results', result.toMap());
-      }
-      await batch.commit();
-      
-      print("Successfully saved ${timingData.raceResults.length} race results for race $raceId");
-    } catch (e) {
-      print("Error saving race results: $e");
-      rethrow;
     }
   }
 
   // Get race results
-  Future<TimingData?> getRaceResultsData(int raceId) async {
+  Future<Map<String, dynamic>?> getRaceResultsData(int raceId) async {
     final db = await instance.database;
     
     final results = await db.query(
-      'race_results',
+      'race_results_data',
       where: 'race_id = ?',
       whereArgs: [raceId],
     );
     
     if (results.isEmpty) return null;
     
-    final race_results = results.map((r) => RaceResult.fromMap(r)).toList();
-    final runnerRecords = await getRaceRunners(raceId);
-    final endTime = race_results.last.finishTime;
-    final timingData = TimingData(
-      records: [],
-      startTime: null,
-      endTime: endTime,
-    );
-
-    for (final result in race_results) {
-      final runner = runnerRecords.firstWhere((r) => r.runnerId == result.runnerId);
-      
-      timingData.mergeRunnerData(TimingRecord(
-        elapsedTime: result.finishTime,
-        isConfirmed: true,
-        conflict: null,
-        type: RecordType.runnerTime,
-        place: result.place,
-        textColor: null,
-      ), runner);
-    }
-    return timingData;
+    // Parse JSON string back to Map
+    final jsonResults = results.first['results_data'] as String;
+    return json.decode(jsonResults) as Map<String, dynamic>;
   }
 
   // Cleanup Methods

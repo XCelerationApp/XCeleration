@@ -288,14 +288,12 @@ class QRConnectionWidget extends StatefulWidget {
   final DeviceName deviceName;
   final DeviceType deviceType;
   final Map<DeviceName, Map<String, dynamic>> otherDevices;
-  final Function? callback;
   
   const QRConnectionWidget({
     super.key,
     required this.deviceName,
     required this.deviceType,
     required this.otherDevices,
-    this.callback,
   });
 
   @override
@@ -314,19 +312,7 @@ class _QRConnectionState extends State<QRConnectionWidget> {
     _audioPlayer = AudioPlayer();
   }
 
-  Future<void> _showQR(BuildContext context, DeviceName device) async {
-    // Get the data and handle the case where it might be a Future
-    dynamic rawData = widget.otherDevices[device]!['data'];
-    String qrData = '${getDeviceNameString(device)}:';
-    
-    if (rawData is Future<String>) {
-      // If it's a Future<String>, await it
-      qrData += await rawData;
-    } else {
-      // Otherwise, use it directly
-      qrData += rawData.toString();
-    }
-    
+  void _showQR(BuildContext context, DeviceName device) {
     sheet(
       context: context,
       title: 'QR Code',
@@ -334,7 +320,7 @@ class _QRConnectionState extends State<QRConnectionWidget> {
         mainAxisSize: MainAxisSize.min,
         children: [
           QrImageView(
-            data: qrData,
+            data: widget.otherDevices[device]!['data'],
             version: QrVersions.auto,
             size: 250.0,
           ),
@@ -373,11 +359,6 @@ class _QRConnectionState extends State<QRConnectionWidget> {
           widget.otherDevices[scannedDeviceName]!['status'] = ConnectionStatus.finished;
           widget.otherDevices[scannedDeviceName]!['data'] = parts.sublist(1).join(':');
         });
-        
-        // Call the callback function if provided
-        if (widget.callback != null && widget.otherDevices.values.every((device) => device['status'] == ConnectionStatus.finished)) {
-          widget.callback!();
-        }
       }
     } on MissingPluginException {
       if (!mounted) return;
@@ -388,9 +369,9 @@ class _QRConnectionState extends State<QRConnectionWidget> {
     }
   }
 
-  Future<void> _handleTap() async {
+  void _handleTap() {
     if (widget.deviceType == DeviceType.advertiserDevice) {
-      await _showQR(context, widget.otherDevices.keys.elementAt(0));
+      _showQR(context, widget.otherDevices.keys.elementAt(0));
     } else {
       _scanQRCodes();
     }
@@ -399,9 +380,7 @@ class _QRConnectionState extends State<QRConnectionWidget> {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () async {
-        await _handleTap();
-      },
+      onTap: _handleTap,
       child: QRConnectionButton(
         deviceName: widget.deviceName,
         deviceType: widget.deviceType,
@@ -421,14 +400,12 @@ class WirelessConnectionWidget extends StatefulWidget {
   final DeviceName deviceName;
   final DeviceType deviceType;
   final Map<DeviceName, Map<String, dynamic>> otherDevices;
-  final Function? callback;
   
   const WirelessConnectionWidget({
     super.key,
     required this.deviceName,
     required this.deviceType,
     required this.otherDevices,
-    this.callback,
   });
   
   @override
@@ -517,11 +494,9 @@ class _WirelessConnectionState extends State<WirelessConnectionWidget> {
       return;
     }
     
-    if (mounted) {
-      setState(() {
-        widget.otherDevices[deviceName]!['status'] = ConnectionStatus.found;
-      });
-    }
+    setState(() {
+      widget.otherDevices[deviceName]!['status'] = ConnectionStatus.found;
+    });
     
     if (widget.deviceType == DeviceType.advertiserDevice) return;
     await _deviceConnectionService.inviteDevice(device);
@@ -529,34 +504,24 @@ class _WirelessConnectionState extends State<WirelessConnectionWidget> {
 
   Future<void> _deviceLostCallback(Device device) async {
     // Handle device lost
-    final deviceName = getDeviceNameFromString(device.deviceName);
-    if (mounted && widget.otherDevices.containsKey(deviceName)) {
-      setState(() {
-        widget.otherDevices[deviceName]!['status'] = ConnectionStatus.error;
-      });
-    }
   }
 
   Future<void> _deviceConnectingCallback(Device device) async {
     final deviceName = getDeviceNameFromString(device.deviceName);
     if (widget.otherDevices[deviceName]!['status'] == ConnectionStatus.finished) return;
     
-    if (mounted) {
-      setState(() {
-        widget.otherDevices[deviceName]!['status'] = ConnectionStatus.connecting;
-      });
-    }
+    setState(() {
+      widget.otherDevices[deviceName]!['status'] = ConnectionStatus.connecting;
+    });
   }
 
   Future<void> _deviceConnectedCallback(Device device) async {
     final deviceName = getDeviceNameFromString(device.deviceName);
     if (widget.otherDevices[deviceName]!['status'] == ConnectionStatus.finished) return;
     
-    if (mounted) {
-      setState(() {
-        widget.otherDevices[deviceName]!['status'] = ConnectionStatus.connected;
-      });
-    }
+    setState(() {
+      widget.otherDevices[deviceName]!['status'] = ConnectionStatus.connected;
+    });
 
     try {
       _protocol.addDevice(device);
@@ -569,11 +534,9 @@ class _WirelessConnectionState extends State<WirelessConnectionWidget> {
       );
 
       if (widget.deviceType == DeviceType.browserDevice) {
-        if (mounted) {
-          setState(() {
-            widget.otherDevices[deviceName]!['status'] = ConnectionStatus.receiving;
-          });
-        }
+        setState(() {
+          widget.otherDevices[deviceName]!['status'] = ConnectionStatus.receiving;
+        });
         
         try {
           final results = await _protocol.receiveDataFromDevice(device.deviceId);
@@ -583,52 +546,25 @@ class _WirelessConnectionState extends State<WirelessConnectionWidget> {
             debugPrint('Error playing completion sound: $e');
           }
           widget.otherDevices[deviceName]!['data'] = results;
-          if (mounted) {
-            setState(() {
-              widget.otherDevices[deviceName]!['status'] = ConnectionStatus.finished;
-            });
-          }
-          
-          // Check if all devices have finished loading data
-          bool allDevicesFinished = widget.otherDevices.entries.every(
-            (entry) => entry.value['status'] == ConnectionStatus.finished
-          );
-          
-          // Call the callback if all devices are finished and callback is provided
-          if (allDevicesFinished && widget.callback != null) {
-            widget.callback!();
-          }
+          setState(() {
+            widget.otherDevices[deviceName]!['status'] = ConnectionStatus.finished;
+          });
         } catch (e) {
           debugPrint('Error receiving data: $e');
           rethrow;
         }
       } else {
         if (widget.otherDevices[deviceName]!['data'] != null) {
-          if (mounted) {
-            setState(() {
-              widget.otherDevices[deviceName]!['status'] = ConnectionStatus.sending;
-            });
-          }
+          setState(() {
+            widget.otherDevices[deviceName]!['status'] = ConnectionStatus.sending;
+          });
           
           try {
             final data = widget.otherDevices[deviceName]!['data']!;
             await _protocol.sendData(data, device.deviceId);
-            if (mounted) {
-              setState(() {
-                widget.otherDevices[deviceName]!['status'] = ConnectionStatus.finished;
-              });
-            }
-            
-            // Check if all devices have finished loading data
-            bool allDevicesFinished = widget.otherDevices.entries.every(
-              (entry) => entry.value['status'] == ConnectionStatus.finished
-            );
-            
-            // Call the callback if all devices are finished and callback is provided
-            if (allDevicesFinished && widget.callback != null) {
-              widget.callback!();
-            }
-            
+            setState(() {
+              widget.otherDevices[deviceName]!['status'] = ConnectionStatus.finished;
+            });
             _deviceConnectionService.disconnectDevice(device);
           } catch (e) {
             debugPrint('Error sending data: $e');
@@ -642,11 +578,9 @@ class _WirelessConnectionState extends State<WirelessConnectionWidget> {
     } catch (e) {
       debugPrint('Error in connection: $e');
       _protocol.removeDevice(device.deviceId);
-      if (mounted) {
-        setState(() {
-          widget.otherDevices[deviceName]!['status'] = ConnectionStatus.error;
-        });
-      }
+      setState(() {
+        widget.otherDevices[deviceName]!['status'] = ConnectionStatus.error;
+      });
       rethrow;
     }
   }

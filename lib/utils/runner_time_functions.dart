@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:xcelerate/coach/race_screen/widgets/runner_record.dart' show RunnerRecord;
 import 'dart:math';
 import '../core/theme/app_colors.dart';
 import '../core/components/dialog_utils.dart';
 import 'enums.dart';
-import '../assistant/race_timer/timing_screen/model/timing_record.dart';
+import '../assistant/race_timer/timing_screen/model/runner_record.dart';
 import 'package:uuid/uuid.dart';
 
 Uuid _uuid = Uuid();
 
-List<TimingRecord> updateTextColor(Color? color, List<TimingRecord> records, {bool confirmed = false, ConflictDetails? conflict, int? endIndex, bool clearConflictColor = false}) {
+List<RunnerRecord> updateTextColor(Color? color, List<RunnerRecord> records, {bool confirmed = false, ConflictDetails? conflict, endIndex}) {
   if (endIndex != null && endIndex < records.length && records.isNotEmpty) {
     records = records.sublist(0, endIndex);
   }
@@ -17,44 +16,27 @@ List<TimingRecord> updateTextColor(Color? color, List<TimingRecord> records, {bo
     if (records[i].type != RecordType.runnerTime) {
       break;
     }
-    
-    // Directly set the textColor field for immediate visual update
     records[i].textColor = color;
-    
-    // Determine if we need to clear the text color (when null is passed)
-    bool shouldClearTextColor = color == null;
-
-    bool shouldClearConflict = clearConflictColor && conflict == null;
-    
     if (confirmed == true) {
-      records[i] = records[i].copyWith(
-        conflict: conflict,
-        isConfirmed: true,
-        textColor: color,
-        clearTextColor: shouldClearTextColor,
-        clearConflict: shouldClearConflict,
-      );
+      // records[i].isConfirmed = true;
+      // records[i].conflict = conflict;
+      records[i] = records[i].copyWith(conflict: conflict, isConfirmed: true, textColor: color);
     }
     else {
-      records[i] = records[i].copyWith(
-        conflict: null,
-        isConfirmed: false,
-        textColor: color,
-        clearTextColor: shouldClearTextColor,
-        clearConflict: shouldClearConflict,
-      );
+      records[i] = records[i].copyWith(conflict: null, isConfirmed: false, textColor: color);
     }
   }
   return records;
 }
 
-List<TimingRecord> confirmRunnerNumber(List<TimingRecord> records, int numTimes, String finishTime) {
+List<RunnerRecord> confirmRunnerNumber(records, numTimes, String finishTime) {
   final color = Colors.green;
   records = updateTextColor(color, records,confirmed: true);
 
   records = deleteConfirmedRecordsBeforeIndexUntilConflict(records, records.length - 1);
 
-  records.add(TimingRecord(
+  records.add(RunnerRecord(
+      id: _uuid.v4(),
       elapsedTime: finishTime,
       type: RecordType.confirmRunner,
       textColor: color,
@@ -64,7 +46,7 @@ List<TimingRecord> confirmRunnerNumber(List<TimingRecord> records, int numTimes,
   return records;
 }
 
-List<TimingRecord> deleteConfirmedRecordsBeforeIndexUntilConflict(List<TimingRecord> records, int recordIndex) {
+List<RunnerRecord> deleteConfirmedRecordsBeforeIndexUntilConflict(List<RunnerRecord> records, int recordIndex) {
   debugPrint(recordIndex.toString());
   if (recordIndex < 0 || recordIndex >= records.length) {
     return [];
@@ -78,10 +60,10 @@ List<TimingRecord> deleteConfirmedRecordsBeforeIndexUntilConflict(List<TimingRec
       records.removeAt(i);
     }
   }
-  return trimmedRecords;
+  return records;
 }
 
-List<TimingRecord> extraRunnerTime(int offBy, List<TimingRecord> records, int numTimes, String finishTime) {
+List<RunnerRecord> extraRunnerTime(int offBy, List<RunnerRecord> records, int numTimes, String finishTime) {
   if (offBy < 1) {
     offBy = 1;
   }
@@ -98,7 +80,8 @@ List<TimingRecord> extraRunnerTime(int offBy, List<TimingRecord> records, int nu
   final color = AppColors.redColor;
   records = updateTextColor(color, records, conflict: ConflictDetails(type: RecordType.extraRunner, isResolved: false), confirmed: true);
 
-  records.add(TimingRecord(
+  records.add(RunnerRecord(
+    id: _uuid.v4(),
     elapsedTime: finishTime,
     type: RecordType.extraRunner,
     textColor: color,
@@ -122,14 +105,15 @@ List<TimingRecord> extraRunnerTime(int offBy, List<TimingRecord> records, int nu
   return records;
 }
 
-List<TimingRecord> missingRunnerTime(int offBy, List<TimingRecord> records, int numTimes, String finishTime) {
+dynamic missingRunnerTime(offBy, records, numTimes, String finishTime) {
   int correcttedNumTimes = numTimes + offBy; // Placeholder for actual length input
   
   final color = AppColors.redColor;
   records = updateTextColor(color, records, conflict: ConflictDetails(type: RecordType.missingRunner, isResolved: false), confirmed: true);
 
     for (int i = 1; i <= offBy; i++) {
-      records.add(TimingRecord(
+      records.add(RunnerRecord(
+        id: _uuid.v4(),
         elapsedTime: 'TBD',
         type: RecordType.runnerTime,
         textColor: color,
@@ -157,7 +141,8 @@ List<TimingRecord> missingRunnerTime(int offBy, List<TimingRecord> records, int 
     //   'numTimes': correcttedNumTimes,
     //   'offBy': offBy,
     // });
-    records.add(TimingRecord(
+    records.add(RunnerRecord(
+      id: _uuid.v4(),
       elapsedTime: finishTime,
       type: RecordType.missingRunner,
       textColor: color,
@@ -174,20 +159,20 @@ List<TimingRecord> missingRunnerTime(int offBy, List<TimingRecord> records, int 
   return records;
 }
 
-List<RunnerRecord> getConflictingRecords(
-  List<TimingRecord> records,
+List<dynamic> getConflictingRecords(
+  List<dynamic> records,
   int conflictIndex,
 ) {
   final firstConflictIndex = records.sublist(0, conflictIndex).indexWhere(
-      (record) => record.type == RecordType.runnerTime && record.conflict != null,
+      (record) => record['type'] == RecordType.runnerTime.toString() && record['conflict'] != null,
     );
   
   return firstConflictIndex == -1 ? [] : 
-    records.sublist(firstConflictIndex, conflictIndex).where((record) => record.runnerRecord != null).map((record) => record.runnerRecord!).toList();
+    records.sublist(firstConflictIndex, conflictIndex);
 }
 
 // Timing Operations
-Future<List<TimingRecord>> syncBibData(int runnerRecordsLength, List<TimingRecord> records, String finishTime, BuildContext context) async {
+Future<List<RunnerRecord>> syncBibData(int runnerRecordsLength, List<RunnerRecord> records, String finishTime, BuildContext context) async {
   final numberOfRunnerTimes = getNumberOfTimes(records);
   debugPrint('Number of runner times: $numberOfRunnerTimes');
   if (numberOfRunnerTimes != runnerRecordsLength) {
@@ -195,7 +180,7 @@ Future<List<TimingRecord>> syncBibData(int runnerRecordsLength, List<TimingRecor
     await _handleTimingDiscrepancy(runnerRecordsLength, records, numberOfRunnerTimes, finishTime, context);
   } else {
     debugPrint('Runner records length: $runnerRecordsLength, Number of runner times: $numberOfRunnerTimes');
-    records = confirmRunnerNumber(records, numberOfRunnerTimes, finishTime);
+    records = await confirmRunnerNumber(records, numberOfRunnerTimes, finishTime);
   }
   debugPrint('');
   debugPrint(records.toString());
@@ -203,7 +188,7 @@ Future<List<TimingRecord>> syncBibData(int runnerRecordsLength, List<TimingRecor
   return records;
 }
 
-Future<void> _handleTimingDiscrepancy(int runnerRecordsLength, List<TimingRecord> records, int numberOfRunnerTimes, String finishTime, BuildContext context) async {
+Future<void> _handleTimingDiscrepancy(int runnerRecordsLength, List<RunnerRecord> records, int numberOfRunnerTimes, String finishTime, BuildContext context) async {
   final difference = runnerRecordsLength - numberOfRunnerTimes;
   if (difference > 0) {
     missingRunnerTime(difference, records, numberOfRunnerTimes, finishTime);

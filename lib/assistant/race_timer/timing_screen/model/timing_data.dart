@@ -3,24 +3,26 @@ import 'dart:convert';
 import 'package:uuid/uuid.dart';
 import '../../../../utils/enums.dart';
 
-import 'timing_record.dart';
+import '../../../../utils/time_formatter.dart';
+import 'runner_record.dart';
 
 class TimingData with ChangeNotifier {
-  List<TimingRecord> _records = [];
+  List<RunnerRecord> _records = [];
   DateTime? _startTime;
   Duration? _endTime;
   final _uuid = const Uuid();
 
-  List<TimingRecord> get records => _records;
-  set records(List<TimingRecord> value) {
+  List<RunnerRecord> get records => _records;
+  set records(List<RunnerRecord> value) {
     _records = value;
     notifyListeners();
   }
   DateTime? get startTime => _startTime;
   Duration? get endTime => _endTime;
 
-  void addRecord(String elapsedTime, {String? runnerNumber, bool isConfirmed = false, ConflictDetails? conflict, RecordType type = RecordType.runnerTime, int place = 0, Color? textColor}) {
-    _records.add(TimingRecord(
+  void addRecord(String elapsedTime, {int? runnerNumber, bool isConfirmed = false, ConflictDetails? conflict, RecordType type = RecordType.runnerTime, int place = 0, Color? textColor}) {
+    _records.add(RunnerRecord(
+      id: _uuid.v4(),
       elapsedTime: elapsedTime,
       runnerNumber: runnerNumber,
       isConfirmed: isConfirmed,
@@ -32,8 +34,8 @@ class TimingData with ChangeNotifier {
     notifyListeners();
   }
 
-  void updateRecord(int runnerId, {String? runnerNumber, bool? isConfirmed, ConflictDetails? conflict, RecordType? type, int? place, int? previousPlace, Color? textColor}) {
-    final index = _records.indexWhere((record) => record.runnerId == runnerId);
+  void updateRecord(String id, {int? runnerNumber, bool? isConfirmed, ConflictDetails? conflict, RecordType? type, int? place, int? previousPlace, Color? textColor}) {
+    final index = _records.indexWhere((record) => record.id == id);
     if (index >= 0) {
       _records[index] = _records[index].copyWith(
         runnerNumber: runnerNumber,
@@ -48,8 +50,8 @@ class TimingData with ChangeNotifier {
     }
   }
 
-  void removeRecord(int runnerId) {
-    _records.removeWhere((record) => record.runnerId == runnerId);
+  void removeRecord(String id) {
+    _records.removeWhere((record) => record.id == id);
     notifyListeners();
   }
 
@@ -76,7 +78,7 @@ class TimingData with ChangeNotifier {
     
     if (data.containsKey('records') && data['records'] is List) {
       _records = (data['records'] as List)
-          .map((recordMap) => TimingRecord.fromMap(recordMap))
+          .map((recordMap) => RunnerRecord.fromMap(recordMap))
           .toList();
     }
     

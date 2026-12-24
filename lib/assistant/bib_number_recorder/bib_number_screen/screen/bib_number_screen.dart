@@ -1,25 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:xcelerate/coach/race_screen/widgets/runner_record.dart' show RunnerRecord;
 import 'dart:convert';
-import 'dart:io';
-import '../model/bib_number_model.dart';
-import '../model/bib_records_provider.dart';
-import '../controller/bib_number_controller.dart';
-import '../widget/bib_input_widget.dart';
-import '../widget/add_button_widget.dart';
-import '../widget/bottom_action_buttons_widget.dart';
-import '../widget/keyboard_accessory_bar.dart';
+// import '../models/race.dart';
+import '../model/bib_data.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/components/dialog_utils.dart';
+import '../../../../utils/button_utils.dart';
+// import '../utils/time_formatter.dart';
 import '../../../../core/components/device_connection_widget.dart';
 import '../../../../core/services/device_connection_service.dart';
+// import '../database_helper.dart';
+// import '../runner_time_functions.dart';
+// import 'race_screen.dart';
+import '../../../../shared/role_functions.dart';
+import 'dart:io';
 import '../../../../core/services/tutorial_manager.dart';
+import '../../../../core/components/coach_mark.dart';
 import '../../../../core/theme/typography.dart';
 import '../../../../utils/enums.dart';
 import '../../../../utils/sheet_utils.dart';
-import '../../../../shared/role_functions.dart';
 
 class BibNumberScreen extends StatefulWidget {
+  // final Race? race;
   const BibNumberScreen({super.key});
 
   @override
@@ -27,19 +30,20 @@ class BibNumberScreen extends StatefulWidget {
 }
 
 class _BibNumberScreenState extends State<BibNumberScreen> {
-  final List<RunnerRecord> _runners = [];
-  final Map<DeviceName, Map<String, dynamic>> otherDevices = DeviceConnectionService.createOtherDeviceList(
+  // late Race race;
+  // List<dynamic> _runners = [{'bib_number': '1234', 'name': 'Teo Donnelley', 'school': 'AW', 'grade': '11'}];
+  List<dynamic> _runners = [];
+  Map<DeviceName, Map<String, dynamic>> otherDevices = createOtherDeviceList(
     DeviceName.bibRecorder,
     DeviceType.browserDevice,
   );
 
   final ScrollController _scrollController = ScrollController();
+
   final tutorialManager = TutorialManager();
 
   // Store provider reference for safe disposal
   late BibRecordsProvider _providerReference;
-  late BibNumberModel _model;
-  late BibNumberController _controller;
 
   @override
   void didChangeDependencies() {
@@ -50,20 +54,13 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
   @override
   void initState() {
     super.initState();
-    _model = BibNumberModel(
-      initialRunners: _runners, 
-      initialOtherDevices: otherDevices
-    );
-    
-    _controller = BibNumberController(
-      context: context,
-      runners: _runners,
-      scrollController: _scrollController,
-      otherDevices: otherDevices,
-    );
-    
     _checkForRunners();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _setupTutorials();
+    });
   }
+
 
   void _setupTutorials() {
     tutorialManager.startTutorial([
@@ -73,7 +70,7 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
     ]);
   }
 
-  Future<void> _checkForRunners() async {
+  Future<void> _checkForRunners() async{
     if (_runners.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         showDialog(
@@ -92,20 +89,46 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
                 ),
                 TextButton(
                   child: const Text('Load Runners'),
-                  onPressed: () async {
+                  onPressed: () async{
                     sheet(
                       context: context,
                       title: 'Load Runners',
                       body: deviceConnectionWidget(
-                        DeviceName.bibRecorder,
+                        DeviceName.coach,
                         DeviceType.browserDevice,
-                        otherDevices,
-                        callback: () {
-                          Navigator.pop(context);
-                          loadRunners();
-                        },
+                        createOtherDeviceList(
+                          DeviceName.coach,
+                          DeviceType.browserDevice,
+                        ),
                       ),
                     );
+                    await waitForDataTransferCompletion(otherDevices);
+                    setState(() {
+                      final data = otherDevices[DeviceName.coach]?['data'];
+                      if (data != null) {
+                        final runners = jsonDecode(data);
+                        if (runners.runtimeType != List || runners.isEmpty) {
+                          DialogUtils.showErrorDialog(context, 
+                            message: 'Invalid data received from bib recorder. Please try again.');
+                        }
+                        final runnerInCorrectFormat = runners.every((runner) => runner.containsKey('bib_number') && runner.containsKey('name') && runner.containsKey('school') && runner.containsKey('grade'));
+                        if (!runnerInCorrectFormat) {
+                          DialogUtils.showErrorDialog(context, 
+                            message: 'Invalid data received from bib recorder. Please try again.');
+                        }
+
+                        if (_runners.isNotEmpty) _runners.clear();
+                        debugPrint('Runners loaded: $runners');
+                        _runners = runners;
+                      }
+                    });
+                    if (_runners.isNotEmpty && context.mounted) {
+                      Navigator.pop(context);  
+                      _handleBibNumber('');
+                    }
+                    else {
+                      debugPrint('No runners loaded');
+                    }
                   },
                 ),
               ],
@@ -116,44 +139,243 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
     }
   }
 
-  void loadRunners() {
-    setState(() {
-      print('Other devices: ${otherDevices}');
-      final data = otherDevices[DeviceName.coach]?['data'];
-      if (data != null) {
-        final runners = jsonDecode(data);
-        if (runners.runtimeType != List || runners.isEmpty) {
-          DialogUtils.showErrorDialog(context, 
-            message: 'Invalid data received from bib recorder. Please try again.');
+  List<Map<String, dynamic>> decodeRunners(String encodedRunners) {
+    List<Map<String, dynamic>> runners = [];
+    for (var runner in encodedRunners.split(' ')) {
+      if (runner.isNotEmpty) {
+        List<String> runnerValues = runner.split(',');
+        if (runnerValues.length == 4) {
+          runners.add({
+            'bib_number': runnerValues[0],
+            'name': runnerValues[1],
+            'school': runnerValues[2],
+            'grade': runnerValues[3],
+          });
         }
-        final runnerInCorrectFormat = runners.every((runner) => runner.containsKey('bib_number') && runner.containsKey('name') && runner.containsKey('school') && runner.containsKey('grade'));
-        if (!runnerInCorrectFormat) {
-          DialogUtils.showErrorDialog(context, 
-            message: 'Invalid data received from bib recorder. Please try again.');
-        }
-
-        if (_runners.isNotEmpty) _runners.clear();
-        debugPrint('Runners loaded: $runners');
-        _runners.addAll(runners);
-      } else {
-        DialogUtils.showErrorDialog(context, 
-          message: 'No data received from bib recorder. Please try again.');
       }
-    });
-    if (_runners.isNotEmpty && context.mounted) {
-      Navigator.pop(context);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _setupTutorials();
-      });  
-      _controller.handleBibNumber('');
     }
-    else {
-      debugPrint('No runners loaded');
+    return runners;
+  }
+
+  Future<void> _validateBibNumber(int index, String bibNumber, List<double>? confidences) async {
+    final provider = Provider.of<BibRecordsProvider>(context, listen: false);
+    final record = provider.bibRecords[index];
+
+    // Reset all flags first
+    record.flags['low_confidence_score'] = false;
+    record.flags['not_in_database'] = false;
+    record.flags['duplicate_bib_number'] = false;
+    record.name = '';
+    record.school = '';
+
+    // If bibNumber is empty, clear all flags and return
+    if (bibNumber.isEmpty) {
+      setState(() {});
+      return;
+    }
+
+    // Check confidence scores
+    if (confidences?.any((score) => score < 0.9) ?? false) {
+      record.flags['low_confidence_score'] = true;
+    }
+
+    // Check database
+    final runner = getRunnerByBib(bibNumber);
+    if (runner == null) {
+      record.flags['not_in_database'] = true;
+    } else {
+      record.name = runner['name'];
+      record.school = runner['school'];
+      record.flags['not_in_database'] = false;
+    }
+
+    // Check duplicates
+    final duplicateIndexes = provider.bibRecords
+        .asMap()
+        .entries
+        .where((e) => e.value.bibNumber == bibNumber && e.value.bibNumber.isNotEmpty)
+        .map((e) => e.key)
+        .toList();
+
+    if (duplicateIndexes.length > 1) {
+      // Mark as duplicate if this is not the first occurrence
+      record.flags['duplicate_bib_number'] = duplicateIndexes.indexOf(index) > 0;
+    }
+
+    setState(() {});
+  }
+
+  void _onBibRecordRemoved(int index) {
+    final provider = Provider.of<BibRecordsProvider>(context, listen: false);
+    provider.removeBibRecord(index);
+
+    // Revalidate all remaining bib numbers to update duplicate flags
+    for (var i = 0; i < provider.bibRecords.length; i++) {
+      _validateBibNumber(i, provider.bibRecords[i].bibNumber, null);
     }
   }
 
-  Future<void> _showShareBibNumbersPopup() async {
+  // UI Components
+  Widget _buildBibInput(int index, BibRecord record) {
+    return GestureDetector(
+      onTap: () {
+        final provider = Provider.of<BibRecordsProvider>(context, listen: false);
+        provider.focusNodes[index].requestFocus();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border(
+            bottom: BorderSide(
+              color: Colors.grey.shade300,
+              width: 1,
+            ),
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 60,
+              child: _buildBibTextField(index, Provider.of<BibRecordsProvider>(context)),
+            ),
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (record.name.isNotEmpty && !record.hasErrors)
+                    _buildRunnerInfo(record)
+                  else if (record.hasErrors)
+                    _buildErrorText(record),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBibTextField(int index, BibRecordsProvider provider) {
+    return TextField(
+      focusNode: provider.focusNodes[index],
+      controller: provider.controllers[index],
+      keyboardType: TextInputType.number,
+      style: AppTypography.bodyRegular,
+      textAlign: TextAlign.start,
+      decoration: InputDecoration(
+        labelText: 'Bib #',
+        labelStyle: AppTypography.bodyRegular,
+        border: const OutlineInputBorder(),
+      ),
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+      ],
+      onSubmitted: (_) async {
+        await _handleBibNumber('');
+      },
+      onChanged: (value) => _handleBibNumber(value, index: index),
+      keyboardAppearance: Brightness.light,
+    );
+  }
+
+  Widget _buildRunnerInfo(BibRecord record) {
+    if (record.flags['not_in_database'] == false && record.bibNumber.isNotEmpty) {
+      return Text(
+        '${record.name}, ${record.school}',
+        textAlign: TextAlign.center,
+        style: AppTypography.bodyRegular,
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
+  Widget _buildErrorText(BibRecord record) {
+    final errors = <String>[];
+    if (record.flags['duplicate_bib_number']!) errors.add('Duplicate Bib Number');
+    if (record.flags['not_in_database']!) errors.add('Runner not found');
+    if (record.flags['low_confidence_score']!) errors.add('Low Confidence Score');
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.error_outline, size: 16, color: Colors.red),
+        const SizedBox(width: 8),
+        Text(
+          errors.join(' • '),
+          style: AppTypography.bodyRegular.copyWith(
+            color: Colors.red,
+            fontSize: 12,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAddButton() {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16.0),
+      child: Center(
+        child: CoachMark(
+          id: 'add_button_tutorial',
+          tutorialManager: tutorialManager,
+          config: const CoachMarkConfig(
+            title: 'Add Runner',
+            alignmentX: AlignmentX.center,
+            alignmentY: AlignmentY.bottom,
+            description: 'Click here to add a new runner',
+            icon: Icons.add_circle_outline,
+            type: CoachMarkType.targeted,
+            backgroundColor: Color(0xFF1976D2),
+            elevation: 12,
+          ),
+          child: InkWell(
+            onTap: () => _handleBibNumber(''),
+            borderRadius: BorderRadius.circular(35),
+            child: Container(
+              padding: const EdgeInsets.all(15),
+              decoration: BoxDecoration(
+                color: AppColors.primaryColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(40),
+              ),
+              child: Icon(
+                Icons.add_circle_outline,
+                size: 40,
+                color: AppColors.primaryColor,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomActionButtons() {
+    final bibRecordsProvider = Provider.of<BibRecordsProvider>(context, listen: false);
+    final hasNonEmptyBibNumbers = bibRecordsProvider.bibRecords.any((record) => record.bibNumber.isNotEmpty);
+
+    if (!hasNonEmptyBibNumbers) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.all(16.0),
+      child: RoundedRectangleButton(
+        text: 'Share Bib Numbers',
+        color: AppColors.navBarColor,
+        width: double.infinity,
+        height: 50,
+        fontSize: 18,
+        onPressed: _showShareBibNumbersPopup,
+      ),
+    );
+  }
+
+  String _getEncodedBibData() {
+    final bibRecordsProvider = Provider.of<BibRecordsProvider>(context, listen: false);
+    return bibRecordsProvider.bibRecords.map((record) => record.bibNumber).toList().join(' ');
+  }
+
+  void _showShareBibNumbersPopup() async {
     // Clear all focus nodes to prevent focus restoration
     final provider = Provider.of<BibRecordsProvider>(context, listen: false);
     for (var node in provider.focusNodes) {
@@ -162,25 +384,25 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
       node.canRequestFocus = false;
     }
 
-    bool confirmed = await _controller.cleanEmptyRecords();
+    bool confirmed = await _cleanEmptyRecords();
     if (!confirmed) {
-      _controller.restoreFocusability();
+      _restoreFocusability();
       return;
     }
     
-    confirmed = await _controller.checkDuplicateRecords();
+    confirmed = await _checkDuplicateRecords();
     if (!confirmed) {
-      _controller.restoreFocusability();
+      _restoreFocusability();
       return;
     }
     
-    confirmed = await _controller.checkUnknownRecords();
+    confirmed = await _checkUnknownRecords();
     if (!confirmed) {
-      _controller.restoreFocusability();
+      _restoreFocusability();
       return;
     }
 
-    final String bibData = _controller.getEncodedBibData();
+    final String bibData = _getEncodedBibData();
     if (!mounted) return;
     sheet(
       context: context,
@@ -188,7 +410,7 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
       body: deviceConnectionWidget(
         DeviceName.bibRecorder,
         DeviceType.advertiserDevice,
-        DeviceConnectionService.createOtherDeviceList(
+        createOtherDeviceList(
           DeviceName.bibRecorder,
           DeviceType.advertiserDevice,
           data: bibData,
@@ -196,7 +418,117 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
       ),
     );
 
-    _controller.restoreFocusability();
+  _restoreFocusability();
+  }
+
+  void _restoreFocusability() {
+    final provider = Provider.of<BibRecordsProvider>(context, listen: false);
+    for (var node in provider.focusNodes) {
+      node.canRequestFocus = true;
+    }
+  }
+
+  Future<bool> _cleanEmptyRecords() async {
+    final provider = Provider.of<BibRecordsProvider>(context, listen: false);
+    final emptyRecords = provider.bibRecords.where((bib) => bib.bibNumber.isEmpty).length;
+    
+    if (emptyRecords > 0) {
+      final confirmed = await DialogUtils.showConfirmationDialog(
+        context,
+        title: 'Clean Empty Records',
+        content: 'There are $emptyRecords empty bib numbers that will be deleted. Continue?',
+      );
+      
+      if (confirmed) {
+        setState(() {
+          provider.bibRecords.removeWhere((bib) => bib.bibNumber.isEmpty);
+        });
+      }
+      return confirmed;
+    }
+    return true;
+  }
+
+  Future<bool> _checkDuplicateRecords() async {
+    final provider = Provider.of<BibRecordsProvider>(context, listen: false);
+    final duplicateRecords = provider.bibRecords.where((bib) => bib.flags['duplicate_bib_number'] == true).length;
+    
+    if (duplicateRecords > 0) {
+      final confirmed = await DialogUtils.showConfirmationDialog(
+        context,
+        title: 'Duplicate Bib Numbers',
+        content: 'There are $duplicateRecords duplicate bib numbers. Do you want to continue?',
+      );
+      return confirmed;
+    }
+    return true;
+  }
+
+  Future<bool> _checkUnknownRecords() async {
+    final provider = Provider.of<BibRecordsProvider>(context, listen: false);
+    final unknownRecords = provider.bibRecords.where((bib) => bib.flags['not_in_database'] == true).length;
+    
+    if (unknownRecords > 0) {
+      final confirmed = await DialogUtils.showConfirmationDialog(
+        context,
+        title: 'Unknown Bib Numbers',
+        content: 'There are $unknownRecords bib numbers that are not in the database. Do you want to continue?',
+      );
+      return confirmed;
+    }
+    return true;
+  }
+
+  Future<void> _handleBibNumber(String bibNumber, {
+    List<double>? confidences,
+    int? index,
+  }) async {
+    final provider = Provider.of<BibRecordsProvider>(context, listen: false);
+    
+    if (index != null) {
+      _validateBibNumber(index, bibNumber, confidences);
+      provider.updateBibRecord(index, bibNumber);
+    } else {
+      provider.addBibRecord(BibRecord(
+        bibNumber: bibNumber,
+        confidences: confidences ?? [],
+      ));
+      // Scroll to bottom when adding new bib
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }
+
+    // Validate all bib numbers to update duplicate states
+    for (var i = 0; i < provider.bibRecords.length; i++) {
+      await _validateBibNumber(i, provider.bibRecords[i].bibNumber, 
+        i == index ? confidences : null);
+    }
+
+    if (_runners.isNotEmpty && mounted) {
+      Provider.of<BibRecordsProvider>(context, listen: false)
+        .focusNodes[index ?? provider.bibRecords.length - 1]
+        .requestFocus();
+    }
+  }
+
+  void _scrollToBottom() {
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  dynamic getRunnerByBib(String bibNumber) {
+    try {
+      return _runners.firstWhere(
+        (runner) => runner['bib_number'] == bibNumber,
+        orElse: () => null,
+      );
+    } catch (e) {
+      return null;
+    }
   }
 
   @override
@@ -228,7 +560,7 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
                   child: Consumer<BibRecordsProvider>(
                     builder: (context, provider, _) {
                       return Text(
-                        'Bib Number Count: ${_model.countNonEmptyBibNumbers(context)}',
+                        'Bib Number Count: ${provider.bibRecords.where((bib) => bib.bibNumber.isNotEmpty).length}',
                         style: AppTypography.bodyRegular
                       );
                     }
@@ -265,26 +597,21 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
                                   title: 'Confirm Deletion',
                                   content: 'Are you sure you want to delete this bib number?',
                                 );
-                                _controller.restoreFocusability();
+                                _restoreFocusability();
                                 return delete;
                               },
                               onDismissed: (direction) {
                                 setState(() {
-                                  _controller.onBibRecordRemoved(index);
+                                  _onBibRecordRemoved(index);
                                 });
                               },
-                              child: BibInputWidget(
-                                index: index,
-                                record: provider.bibRecords[index],
-                                onBibNumberChanged: _controller.handleBibNumber,
-                                onSubmitted: () => _controller.handleBibNumber(''),
+                              child: _buildBibInput(
+                                index,
+                                provider.bibRecords[index],
                               ),
                             );
                           }
-                          return AddButtonWidget(
-                            tutorialManager: tutorialManager,
-                            onTap: () => _controller.handleBibNumber(''),
-                          );
+                          return _buildAddButton();
                         },
                       );
                     },
@@ -294,18 +621,46 @@ class _BibNumberScreenState extends State<BibNumberScreen> {
                   builder: (context, provider, _) {
                     return provider.isKeyboardVisible 
                       ? const SizedBox.shrink() 
-                      : BottomActionButtonsWidget(
-                          onShareBibNumbers: _showShareBibNumbersPopup,
-                        );
+                      : _buildBottomActionButtons();
                   },
                 ),
                 Consumer<BibRecordsProvider>(
                   builder: (context, provider, _) {
-                    if (!(Platform.isIOS || Platform.isAndroid) || !provider.isKeyboardVisible || provider.bibRecords.isEmpty) {
-                      return const SizedBox.shrink();
-                    }
-                    return KeyboardAccessoryBar(
-                      onDone: () => FocusScope.of(context).unfocus(),
+                    if (!(Platform.isIOS || Platform.isAndroid) ||!provider.isKeyboardVisible || provider.bibRecords.isEmpty) return const SizedBox.shrink();
+                    return Container(
+                      height: 44,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFD2D5DB), // iOS numeric keypad color
+                        border: Border(
+                          top: BorderSide(
+                            color: Color(0xFFBBBBBB),
+                            width: 0.5,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(right: 16.0),
+                            child: TextButton(
+                              onPressed: () => FocusScope.of(context).unfocus(),
+                              style: TextButton.styleFrom(
+                                backgroundColor: Colors.transparent,
+                                overlayColor: Color.fromARGB(255, 78, 78, 80),
+                              ),
+                              child: Text(
+                                'Done',
+                                style: AppTypography.bodyRegular.copyWith(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.darkColor,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     );
                   },
                 ),

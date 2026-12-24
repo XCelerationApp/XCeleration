@@ -3,11 +3,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import '../../race_screen/screen/race_screen.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
-import '../../../shared/models/race.dart';
+import '../../../models/race.dart';
 import '../../../utils/database_helper.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../flows/model/flow_model.dart';
-import '../../flows/widgets/flow_section_header.dart';
+import '../../../core/components/ui_components.dart';
 import '../../../core/components/textfield_utils.dart';
 import '../../../core/components/dialog_utils.dart';
 import '../../../core/theme/typography.dart';
@@ -197,9 +196,9 @@ class RacesScreenState extends State<RacesScreen> {
   }
 
   Future<void> _loadRaces() async {
-    final races = await DatabaseHelper.instance.getAllRaces();
+    final races = await DatabaseHelper.instance.getAllRaces(getState: false);
     setState(() {
-      this.races = races;
+      this.races = races.cast<Race>();
     });
   }
 
@@ -285,24 +284,22 @@ class RacesScreenState extends State<RacesScreen> {
             return;
           }
 
-          final race = Race(
-            raceId: isEditing && raceId != null ? raceId : 0,
-            raceName: nameController.text,
-            location: locationController.text,
-            raceDate: DateTime.parse(dateController.text),
-            distance: double.parse(distanceController.text),
-            distanceUnit: unitController.text,
-            teams: _teamControllers
+          final race = {
+            'race_name': nameController.text,
+            'location': locationController.text,
+            'race_date': dateController.text,
+            'distance': double.parse(distanceController.text),
+            'distance_unit': unitController.text,
+            'teams': jsonEncode(_teamControllers
                 .map((controller) => controller.text.trim())
                 .where((text) => text.isNotEmpty)
-                .toList(),
-            teamColors: _teamColors,
-            flowState: 'setup',
-          );
+                .toList()),
+            'team_colors': jsonEncode(_teamColors.map((color) => color.value).toList()),
+          };
 
           if (isEditing && raceId != null) {
-            final flowState = (await DatabaseHelper.instance.getRaceById(raceId))!.flowState;
-            await DatabaseHelper.instance.updateRace(race.copyWith(flowState: flowState));
+            race['race_id'] = raceId;
+            await DatabaseHelper.instance.updateRace(race);
           } else {
             await DatabaseHelper.instance.insertRace(race);
           }
@@ -641,32 +638,32 @@ class RacesScreenState extends State<RacesScreen> {
     );
   }
 
-  // Future<bool> _checkIfRunnersAreLoaded(int raceId) async {
-  //   final race = races.firstWhere((race) => race.race_id == raceId);
-  //   final raceRunners = await DatabaseHelper.instance.getRaceRunners(raceId);
+  Future<bool> _checkIfRunnersAreLoaded(int raceId) async {
+    final race = races.firstWhere((race) => race.race_id == raceId);
+    final raceRunners = await DatabaseHelper.instance.getRaceRunners(raceId);
     
-  //   // Check if we have any runners at all
-  //   if (raceRunners.isEmpty) {
-  //     return false;
-  //   }
+    // Check if we have any runners at all
+    if (raceRunners.isEmpty) {
+      return false;
+    }
 
-  //   // Check if each team has at least 2 runners (minimum for a race)
-  //   final teamRunnerCounts = <String, int>{};
-  //   for (final runner in raceRunners) {
-  //     final team = runner.school;
-  //     teamRunnerCounts[team] = (teamRunnerCounts[team] ?? 0) + 1;
-  //   }
+    // Check if each team has at least 2 runners (minimum for a race)
+    final teamRunnerCounts = <String, int>{};
+    for (final runner in raceRunners) {
+      final team = runner['school'] as String;
+      teamRunnerCounts[team] = (teamRunnerCounts[team] ?? 0) + 1;
+    }
 
-  //   // Verify each team in the race has enough runners
-  //   for (final teamName in race.teams) {
-  //     final runnerCount = teamRunnerCounts[teamName] ?? 0;
-  //     if (runnerCount < 5) {
-  //       return false;
-  //     }
-  //   }
+    // Verify each team in the race has enough runners
+    for (final teamName in race.teams) {
+      final runnerCount = teamRunnerCounts[teamName] ?? 0;
+      if (runnerCount < 5) {
+        return false;
+      }
+    }
 
-  //   return true;
-  // }
+    return true;
+  }
 
   void _showRaceScreen(int raceId) {
     showModalBottomSheet(
@@ -675,7 +672,7 @@ class RacesScreenState extends State<RacesScreen> {
       isDismissible: true,
       backgroundColor: Colors.transparent,
       builder: (context) => DraggableScrollableSheet(
-        initialChildSize: 0.75,
+        initialChildSize: 0.95,
         minChildSize: 0.5,
         maxChildSize: 0.95,
         builder: (context, scrollController) => Container(
@@ -689,18 +686,18 @@ class RacesScreenState extends State<RacesScreen> {
     );
   }
 
-  Widget _buildRaceCard(Race race, String flowState) {
+  Widget _buildRaceCard(Race race, String state) {
     final flowStateText = {
       'setup': 'Setup Required',
-      'pre-race': 'Pre-Race Setup',
-      'post-race': 'Post-Race',
+      'pre_race': 'Pre-Race Setup',
+      'post_race': 'Post-Race',
       'finished': 'Completed',
     }[race.flowState] ?? 'Setup Required';
 
     final flowStateColor = {
       'setup': Colors.orange,
-      'pre-race': Colors.blue,
-      'post-race': Colors.purple,
+      'pre_race': Colors.blue,
+      'post_race': Colors.purple,
       'finished': Colors.green,
     }[race.flowState] ?? Colors.orange;
 
@@ -972,7 +969,7 @@ class RacesScreenState extends State<RacesScreen> {
                   ],
                 ),
                 _buildSwipeTutorial(
-                  FutureBuilder<List<Race>>(
+                  FutureBuilder<List<dynamic>>(
                     future: DatabaseHelper.instance.getAllRaces(),
                     builder: (context, snapshot){
                       if (snapshot.connectionState == ConnectionState.waiting) {
@@ -984,10 +981,10 @@ class RacesScreenState extends State<RacesScreen> {
                         return Center(child: Text('No races found.', style: AppTypography.bodyRegular));
                       }
 
-                      final List<Race> raceData = snapshot.data ?? [];
-                      final finishedRaces = raceData.where((race) => race.flowState == 'finished').toList();
-                      final raceInProgress = raceData.where((race) => race.flowState == 'post-race' || race.flowState == 'pre-race').toList();
-                      final upcomingRaces = raceData.where((race) => race.flowState == 'setup').toList();
+                      final raceData = snapshot.data ?? [];
+                      final finishedRaces = raceData.where((race) => race['state'] == 'finished').toList();
+                      final raceInProgress = raceData.where((race) => race['state'] == 'in_progress').toList();
+                      final upcomingRaces = raceData.where((race) => race['state'] == 'upcoming').toList();
                       return SingleChildScrollView(
                         controller: ScrollController(),
                         // shrinkWrap: true,
@@ -996,16 +993,16 @@ class RacesScreenState extends State<RacesScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             if (raceInProgress.isNotEmpty) ...[
-                              FlowSectionHeader(title: 'In Progress'),
-                              ...raceInProgress.map((race) => _buildRaceCard(race, race.flowState)),
+                              buildSectionHeader('In Progress'),
+                              ...raceInProgress.map((raceInfo) => _buildRaceCard(raceInfo['race'] as Race, raceInfo['state'] as String)),
                             ],
                             if (upcomingRaces.isNotEmpty) ...[
-                              FlowSectionHeader(title: 'Upcoming'),
-                              ...upcomingRaces.map((race) => _buildRaceCard(race, race.flowState)),
+                              buildSectionHeader('Upcoming'),
+                              ...upcomingRaces.map((raceInfo) => _buildRaceCard(raceInfo['race'] as Race, raceInfo['state'] as String)),
                             ],
                             if (finishedRaces.isNotEmpty) ...[
-                              FlowSectionHeader(title: 'Finished'),
-                              ...finishedRaces.map((race) => _buildRaceCard(race, race.flowState)),
+                              buildSectionHeader('Finished'),
+                              ...finishedRaces.map((raceInfo) => _buildRaceCard(raceInfo['race'] as Race, raceInfo['state'] as String)),
                             ],
                           ],
                         ),

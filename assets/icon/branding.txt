@@ -1,2 +1,0 @@
-XCelerate
-Race Timer

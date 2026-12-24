@@ -2,7 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'assistant/race_timer/timing_screen/model/timing_data.dart';
-import 'assistant/bib_number_recorder/bib_number_screen/model/bib_records_provider.dart';
+import 'assistant/bib_number_recorder/bib_number_screen/model/bib_data.dart';
 import 'core/theme/app_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
@@ -12,18 +12,13 @@ import 'core/services/splash_screen.dart';
 Process? _flaskProcess;
 
 void main() async {
-  // This is important to ensure the native splash screen works correctly
   WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
-  
-  // Preserve the native splash screen until the app is ready
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
-  
   // Lock the orientation to portrait mode
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
-  
   runApp(
     MultiProvider(
       providers: [
